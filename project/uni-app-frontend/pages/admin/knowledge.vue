@@ -13,6 +13,18 @@
       </view>
     </view>
 
+    <view class="guide-board">
+      <view class="guide-panel">
+        <text class="guide-panel-title">法规导入说明</text>
+        <text class="guide-panel-text">正式依据优先走 CSV 导入，字段至少要包含分类、法规名称、文号/标准号、条款号、条文内容、关键词、官方来源 URL、发布机关、施行日期和现行状态。</text>
+        <text class="guide-panel-text">同一部法规要按“可独立引用的条款”拆分入库。总则、目的、适用范围可保留，但不宜直接做图片隐患规则主依据。</text>
+      </view>
+      <view class="guide-panel">
+        <text class="guide-panel-title">抽取审核说明</text>
+        <text class="guide-panel-text">PDF/DOCX 自动抽取结果只进入草稿池，不会直接成为正式依据。管理员审核通过后，条文才会写入正式知识库并标记为已校验。</text>
+        <text class="guide-panel-text">正式报告、高可信规则和本地法规参考都只使用“已校验 + 现行/现行有效”的条文。</text>
+      </view>
+    </view>
     <view class="summary-grid">
       <view class="summary-card">
         <text class="summary-value">{{ list.length }}</text>
@@ -2202,4 +2214,10 @@ const deleteCategory = (category) => {
     gap: 14rpx;
   }
 }
+.guide-board { margin-bottom: 16px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.guide-panel { padding: 18px; background: #f8fbff; border: 1px solid #d7e7ff; border-radius: 12px; }
+.guide-panel-title { display: block; margin-bottom: 8px; font-size: 16px; font-weight: 700; color: #1d4ed8; }
+.guide-panel-text { display: block; color: #42526b; font-size: 13px; line-height: 1.7; }
+@media screen and (max-width: 900px) { .guide-board { grid-template-columns: 1fr; } }
 </style>
+

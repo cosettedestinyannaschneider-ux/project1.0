@@ -83,6 +83,7 @@ const managementMenus = [
   { key: 'knowledge', label: '知识库管理', description: '上传与维护安全生产法规', symbol: '▤', theme: 'green', page: 'knowledge' },
   { key: 'model-config', label: 'AI 模型配置', description: '对接大模型接口与参数', symbol: '◇', theme: 'purple', page: 'model-config' },
   { key: 'enterprises', label: '企业数据查询', description: '多维度检索与 Excel 导出', symbol: '▥', theme: 'orange', page: 'enterprises' },
+  { key: 'inspection-tasks', label: '检查任务归档', description: '按任务追溯图片、分析与报告', symbol: '▩', theme: 'green', page: 'inspection-tasks' },
   { key: 'logs', label: '操作日志', description: '全量用户操作记录', symbol: '≡', theme: 'blue', page: 'logs' },
   { key: 'templates', label: '报告模板', description: '管理 .docx 报告模板', symbol: '▧', theme: 'cyan', page: 'templates' },
   { key: 'backup', label: '数据备份', description: '手动或自动备份数据库', symbol: '▣', theme: 'orange', page: 'backup' }
@@ -172,3 +173,4 @@ const goTo = (page) => {
   .management-arrow { margin-left: 12rpx; font-size: 42rpx; }
 }
 </style>
+

@@ -1,4 +1,4 @@
-﻿const db = require('./db')
+const db = require('./db')
 const C = require('../common/Constants')
 
 const historyDal = {
@@ -50,7 +50,19 @@ const historyDal = {
 
   async findByUserId(userId) {
     const [rows] = await db.execute(
-      'SELECT * FROM inspection_reports WHERE user_id = ? ORDER BY created_at DESC',
+      `SELECT
+         ir.*, 
+         t.task_no,
+         t.inspection_date AS task_inspection_date,
+         t.location AS task_location,
+         e.name AS enterprise_name,
+         reviewer.username AS reviewer_name
+       FROM inspection_reports ir
+       LEFT JOIN inspection_tasks t ON t.id = ir.inspection_task_id
+       LEFT JOIN enterprises e ON e.id = ir.enterprise_id
+       LEFT JOIN users reviewer ON reviewer.id = ir.reviewed_by
+       WHERE ir.user_id = ?
+       ORDER BY ir.created_at DESC`,
       [userId]
     )
     return rows
@@ -59,12 +71,25 @@ const historyDal = {
   /** 按检查任务查询报告，普通用户只能查看自己的任务报告 */
   async findByTaskId(inspectionTaskId, userId, isAdmin = false) {
     const params = [inspectionTaskId]
-    let sql = 'SELECT * FROM inspection_reports WHERE inspection_task_id = ?'
+    let sql = `
+      SELECT
+        ir.*, 
+        t.task_no,
+        t.inspection_date AS task_inspection_date,
+        t.location AS task_location,
+        e.name AS enterprise_name,
+        reviewer.username AS reviewer_name
+      FROM inspection_reports ir
+      LEFT JOIN inspection_tasks t ON t.id = ir.inspection_task_id
+      LEFT JOIN enterprises e ON e.id = ir.enterprise_id
+      LEFT JOIN users reviewer ON reviewer.id = ir.reviewed_by
+      WHERE ir.inspection_task_id = ?
+    `
     if (!isAdmin) {
-      sql += ' AND user_id = ?'
+      sql += ' AND ir.user_id = ?'
       params.push(userId)
     }
-    sql += ' ORDER BY created_at DESC'
+    sql += ' ORDER BY ir.created_at DESC'
     const [rows] = await db.execute(sql, params)
     return rows
   },

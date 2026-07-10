@@ -383,15 +383,24 @@ const enterpriseDal = {
       )
       row.assigned_inspectors = assignedInspectors
 
-      /** 关联报告列表（含下载路径） */
+      /** 关联报告列表（含下载路径、可信度与复核状态） */
       const [reports] = await db.execute(
         `SELECT
-           ir.id, ir.title, ir.created_at, ir.word_path, ir.pdf_path,
+           ir.id, ir.inspection_task_id, ir.title, ir.created_at, ir.word_path, ir.pdf_path,
+           ir.confidence_level, ir.analysis_basis_type, ir.review_status, ir.review_required,
+           ir.report_allowed, ir.report_block_reason, ir.basis_notice,
+           t.task_no, u.username AS inspector_name,
            COUNT(irk.id) AS knowledge_ref_count
          FROM inspection_reports ir
+         LEFT JOIN inspection_tasks t ON t.id = ir.inspection_task_id
+         LEFT JOIN users u ON u.id = t.inspector_id
          LEFT JOIN inspection_report_knowledge_refs irk ON irk.report_id = ir.id
          WHERE ir.enterprise_id = ? AND ir.word_path IS NOT NULL
-         GROUP BY ir.id, ir.title, ir.created_at, ir.word_path, ir.pdf_path
+         GROUP BY
+           ir.id, ir.inspection_task_id, ir.title, ir.created_at, ir.word_path, ir.pdf_path,
+           ir.confidence_level, ir.analysis_basis_type, ir.review_status, ir.review_required,
+           ir.report_allowed, ir.report_block_reason, ir.basis_notice,
+           t.task_no, u.username
          ORDER BY ir.created_at DESC
          LIMIT 20`,
         [row.id]
@@ -452,3 +461,5 @@ const enterpriseDal = {
 }
 
 module.exports = enterpriseDal
+
+

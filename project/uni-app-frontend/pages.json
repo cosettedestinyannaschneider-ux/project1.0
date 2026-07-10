@@ -9,6 +9,7 @@
     { "path": "pages/admin/model-config", "style": { "navigationBarTitleText": "AI模型配置", "navigationStyle": "custom" } },
     { "path": "pages/admin/logs", "style": { "navigationBarTitleText": "操作日志", "navigationStyle": "custom" } },
     { "path": "pages/admin/enterprises", "style": { "navigationBarTitleText": "企业数据查询", "navigationStyle": "custom" } },
+    { "path": "pages/admin/inspection-tasks", "style": { "navigationBarTitleText": "检查任务归档", "navigationStyle": "custom" } },
     { "path": "pages/admin/templates", "style": { "navigationBarTitleText": "报告模板", "navigationStyle": "custom" } },
     { "path": "pages/admin/backup", "style": { "navigationBarTitleText": "数据备份", "navigationStyle": "custom" } },
     { "path": "pages/history/history", "style": { "navigationBarTitleText": "历史存档" } },

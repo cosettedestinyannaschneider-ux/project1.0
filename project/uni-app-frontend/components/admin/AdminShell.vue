@@ -73,6 +73,7 @@ const menuItems = [
   { key: 'rules', label: '隐患规则库', symbol: '▦' },
   { key: 'model-config', label: 'AI 模型配置', symbol: '◇' },
   { key: 'enterprises', label: '企业数据查询', symbol: '▥' },
+  { key: 'inspection-tasks', label: '检查任务归档', symbol: '▩' },
   { key: 'logs', label: '操作日志', symbol: '≡' },
   { key: 'templates', label: '报告模板', symbol: '▧' },
   { key: 'backup', label: '数据备份', symbol: '▣' }
@@ -195,3 +196,4 @@ const handleLogout = () => {
   .admin-content-inner, .admin-content-inner.wide-content { width: 100%; min-height: 100%; padding: 28rpx 24rpx 40rpx; }
 }
 </style>
+

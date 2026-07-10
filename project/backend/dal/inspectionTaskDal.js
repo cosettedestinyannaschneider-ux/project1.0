@@ -95,6 +95,10 @@ const inspectionTaskDal = {
       conditions.push('t.enterprise_id = ?')
       params.push(filters.enterpriseId)
     }
+    if (filters.inspectorId && filters.isAdmin) {
+      conditions.push('t.inspector_id = ?')
+      params.push(filters.inspectorId)
+    }
     if (filters.status) {
       conditions.push('t.status = ?')
       params.push(filters.status)
@@ -102,9 +106,9 @@ const inspectionTaskDal = {
       conditions.push("t.status <> 'archived'")
     }
     if (filters.keyword) {
-      conditions.push('(t.task_no LIKE ? OR e.name LIKE ? OR t.location LIKE ? OR t.requirement LIKE ?)')
+      conditions.push('(t.task_no LIKE ? OR e.name LIKE ? OR u.username LIKE ? OR t.location LIKE ? OR t.requirement LIKE ?)')
       const kw = `%${filters.keyword}%`
-      params.push(kw, kw, kw, kw)
+      params.push(kw, kw, kw, kw, kw)
     }
     if (filters.dateFrom) {
       conditions.push('t.inspection_date >= ?')
@@ -113,6 +117,20 @@ const inspectionTaskDal = {
     if (filters.dateTo) {
       conditions.push('t.inspection_date <= ?')
       params.push(filters.dateTo)
+    }
+    if (filters.confidenceLevel) {
+      conditions.push(`EXISTS (
+        SELECT 1 FROM inspection_reports irf
+        WHERE irf.inspection_task_id = t.id AND irf.confidence_level = ?
+      )`)
+      params.push(filters.confidenceLevel)
+    }
+    if (filters.reviewStatus) {
+      conditions.push(`EXISTS (
+        SELECT 1 FROM inspection_reports irf
+        WHERE irf.inspection_task_id = t.id AND irf.review_status = ?
+      )`)
+      params.push(filters.reviewStatus)
     }
     const whereClause = conditions.length ? `WHERE ${conditions.join(' AND ')}` : ''
     const limit = Math.min(Math.max(Number(filters.limit || 50), 1), 200)
@@ -124,7 +142,19 @@ const inspectionTaskDal = {
          e.region AS enterprise_region,
          u.username AS inspector_name,
          COALESCE(img_stats.image_count, 0) AS image_count,
-         COALESCE(rep_stats.report_count, 0) AS report_count
+         COALESCE(rep_stats.report_count, 0) AS report_count,
+         COALESCE(rep_stats.confirmed_report_count, 0) AS confirmed_report_count,
+         COALESCE(rep_stats.needs_review_count, 0) AS needs_review_count,
+         COALESCE(rep_stats.high_confidence_count, 0) AS high_confidence_count,
+         COALESCE(rep_stats.medium_confidence_count, 0) AS medium_confidence_count,
+         COALESCE(rep_stats.low_confidence_count, 0) AS low_confidence_count,
+         latest_report.id AS latest_report_id,
+         latest_report.confidence_level AS latest_confidence_level,
+         latest_report.analysis_basis_type AS latest_analysis_basis_type,
+         latest_report.review_status AS latest_review_status,
+         latest_report.report_allowed AS latest_report_allowed,
+         latest_report.created_at AS latest_report_created_at,
+         latest_report.basis_notice AS latest_basis_notice
        FROM inspection_tasks t
        LEFT JOIN enterprises e ON e.id = t.enterprise_id
        LEFT JOIN users u ON u.id = t.inspector_id
@@ -135,11 +165,28 @@ const inspectionTaskDal = {
          GROUP BY inspection_task_id
        ) img_stats ON img_stats.inspection_task_id = t.id
        LEFT JOIN (
-         SELECT inspection_task_id, COUNT(*) AS report_count
+         SELECT
+           inspection_task_id,
+           COUNT(*) AS report_count,
+           SUM(CASE WHEN review_status = 'confirmed' THEN 1 ELSE 0 END) AS confirmed_report_count,
+           SUM(CASE WHEN review_status = 'needs_review' OR review_required = 1 THEN 1 ELSE 0 END) AS needs_review_count,
+           SUM(CASE WHEN confidence_level = 'high' THEN 1 ELSE 0 END) AS high_confidence_count,
+           SUM(CASE WHEN confidence_level = 'medium' THEN 1 ELSE 0 END) AS medium_confidence_count,
+           SUM(CASE WHEN confidence_level = 'low' THEN 1 ELSE 0 END) AS low_confidence_count
          FROM inspection_reports
          WHERE inspection_task_id IS NOT NULL
          GROUP BY inspection_task_id
        ) rep_stats ON rep_stats.inspection_task_id = t.id
+       LEFT JOIN (
+         SELECT ir1.*
+         FROM inspection_reports ir1
+         INNER JOIN (
+           SELECT inspection_task_id, MAX(id) AS latest_id
+           FROM inspection_reports
+           WHERE inspection_task_id IS NOT NULL
+           GROUP BY inspection_task_id
+         ) latest ON latest.latest_id = ir1.id
+       ) latest_report ON latest_report.inspection_task_id = t.id
        ${whereClause}
        ORDER BY t.updated_at DESC, t.id DESC
        LIMIT ${limit}`,

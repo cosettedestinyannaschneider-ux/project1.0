@@ -1,4 +1,4 @@
-﻿# 智检系统 API 接口文档
+# 智检系统 API 接口文档
 
 基础路径：`http://localhost:3000`
 
@@ -155,7 +155,7 @@
 - **请求头**: `Authorization: Bearer <access_token>`
 - **权限**: `analysis:run`
 - **参数**: `prompt` (String), `session_id` (String, 可选), `model_id` (Number, 可选), `file` (File, 可选)
-- **返回**: `{ code: 0, result, wordPath, pdfPath, sessionId, id, knowledge_refs, report_allowed, report_block_reason }`
+- **返回**: `{ code: 0, result, wordPath, pdfPath, sessionId, id, knowledge_refs, report_allowed, report_block_reason, confidence_level, analysis_basis_type, fallback_used, basis_notice }`
 
 > 业务范围：纯文本请求会进行安全生产业务范围保底判断。与安全检查、隐患分析、整改建议、法规标准、企业安全管理或报告生成无关的问题会返回业务范围提示，不生成 Word/PDF 报告。
 >
@@ -169,7 +169,7 @@
 - **请求头**: `Authorization: Bearer <access_token>`
 - **权限**: `analysis:run`
 - **参数**: `prompt` (String, 可选), `session_id` (String, 可选), `image_ids` (Number[]), `enterprise_id` (Number, 可选), `model_id` (Number, 可选)
-- **返回**: `{ code: 0, result, wordPath, pdfPath, sessionId, id, knowledge_refs, report_allowed, report_block_reason }`
+- **返回**: `{ code: 0, result, wordPath, pdfPath, sessionId, id, knowledge_refs, report_allowed, report_block_reason, confidence_level, analysis_basis_type, fallback_used, basis_notice }`
 
 > 图片顺序：后端按 `image_ids` 的传入顺序读取图片，并要求 AI 结果中的 `image_id` 与该顺序一致，避免报告中的“图片 1/2/3”与用户选择顺序错位。
 >
@@ -1087,24 +1087,32 @@ AI 规则草稿约束：
 ### 21.4 检查任务列表
 - **URL**: `POST /api/inspection-tasks/list`
 - **权限**: 登录用户
-- **参数**: `enterprise_id`、`status`、`keyword`、`date_from`、`date_to`、`limit`
-- **说明**: 管理员可查看全部任务，普通检查员仅查看自己的任务。
+- **参数**: `enterprise_id`、`inspector_id`、`status`、`confidence_level`、`review_status`、`keyword`、`date_from`、`date_to`、`include_archived`、`limit`
+- **说明**: 管理员可查看全部任务并按检查员、可信度、复核状态筛选；普通检查员仅查看自己的任务。
 
 ### 21.5 检查任务详情
 - **URL**: `POST /api/inspection-tasks/detail`
 - **权限**: 登录用户
 - **参数**: `inspection_task_id` 或 `id`
-- **返回**: 任务、客户企业、任务图片、任务报告。
+- **返回**: 任务、客户企业、任务图片、任务报告，以及报告的 `confidence_level`、`analysis_basis_type`、`review_status`、`basis_notice`、`report_allowed`、`report_block_reason` 等归档字段。
 
-### 21.6 完成检查任务
-- **URL**: `POST /api/inspection-tasks/complete`
+### 21.6 归档检查任务
+- **URL**: `POST /api/inspection-tasks/archive`
 - **权限**: 登录用户，需 `image:manage`
 - **参数**: `inspection_task_id` 或 `id`
-- **说明**: 完成后该任务不能继续上传图片或发起正式分析。
+- **说明**: 仅将任务状态改为归档，用于筛选和回查，不再阻断图片上传、AI 分析或报告查看。
 
-### 21.7 图片上传和 AI 分析任务绑定
+### 21.7 恢复检查任务
+- **URL**: `POST /api/inspection-tasks/restore`
+- **权限**: 登录用户，需 `image:manage`
+- **参数**: `inspection_task_id` 或 `id`
+- **说明**: 将已归档任务恢复为进行中，便于继续补充同一企业下的排查记录。
+
+### 21.8 图片上传和 AI 分析任务绑定
 - `POST /api/hazard/images/upload` 新增必填 `inspection_task_id`。
 - `GET /api/hazard/images/list` 支持 `inspection_task_id` 查询参数。
 - `POST /api/hazard/analyze` 新增必填 `inspection_task_id`。
 - 后端会校验所选图片必须属于同一个检查任务和同一个客户企业，避免跨企业、跨任务混选。
+
+
 

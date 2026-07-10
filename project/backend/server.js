@@ -1,4 +1,4 @@
-﻿const express = require('express')
+const express = require('express')
 const cors = require('cors')
 const multer = require('multer')
 const fs = require('fs')
@@ -436,7 +436,7 @@ const generateFormalReportForRecord = async (record, resultOverride = null) => {
   await historyDal.updateReportFiles(record.id, wordPath, pdfPath)
   return { wordPath, pdfPath }
 }
-/** ?????????????????????????? */
+/** 将报告记录映射为前端可直接展示的结构 */
 const mapHistoryRecordForClient = (req, record, knowledgeRefs = [], ruleRefs = []) => ({
   ...record,
   fallback_used: Number(record.fallback_used || 0) === 1,
@@ -638,10 +638,13 @@ app.post('/api/inspection-tasks/list', requireAuth, async (req, res) => {
       userId: getAuthUserId(req),
       isAdmin: isAdminRequest(req),
       enterpriseId: req.body.enterprise_id ? Number(req.body.enterprise_id) : null,
+      inspectorId: req.body.inspector_id ? Number(req.body.inspector_id) : null,
       status: req.body.status || null,
       keyword: req.body.keyword || '',
       dateFrom: req.body.date_from || null,
       dateTo: req.body.date_to || null,
+      confidenceLevel: req.body.confidence_level || null,
+      reviewStatus: req.body.review_status || null,
       limit: req.body.limit || 50,
       includeArchived: !!req.body.include_archived,
     })
@@ -1950,6 +1953,8 @@ if (require.main === module) {
 }
 
 module.exports = app
+
+
 
 
 

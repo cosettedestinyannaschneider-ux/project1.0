@@ -303,6 +303,15 @@
           </view>
           <view class="task-panel-actions compact">
             <text class="task-panel-hint">企业和任务请在左侧栏选择；图片、AI 分析和报告都会归档到当前任务。</text>
+            <view class="task-panel-links">
+              <text class="task-panel-link" @click="openEnterpriseModal">查看企业档案</text>
+              <text class="task-panel-link" @click="openTaskRecordModal">查看任务记录</text>
+            </view>
+            <view class="trust-legend">
+              <text class="trust-chip high">高可信：命中本地规则和已校验条文</text>
+              <text class="trust-chip medium">中可信：命中本地条文参考</text>
+              <text class="trust-chip low">低可信：仅 AI 参考，需人工复核</text>
+            </view>
           </view>
         </view>
         <view class="input-wrapper" :class="{ disabled: !canUseCurrentTask }">
@@ -3950,8 +3959,69 @@ const goToAdmin = () => {
 .attachment-btn.disabled {
   opacity: .5;
 }
+.task-panel-actions.compact {
+  align-items: flex-end;
+}
+.task-panel-hint {
+  color: #6b7280;
+  font-size: 12px;
+  line-height: 1.6;
+}
+.task-panel-links {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 10px;
+}
+.task-panel-link {
+  color: #2563eb;
+  font-size: 12px;
+  font-weight: 600;
+}
+.trust-legend {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.trust-chip {
+  padding: 5px 10px;
+  border-radius: 999px;
+  font-size: 11px;
+  line-height: 1.4;
+}
+.trust-chip.high {
+  background: #eaf7ef;
+  color: #17835b;
+}
+.trust-chip.medium {
+  background: #fff7e8;
+  color: #b7791f;
+}
+.trust-chip.low {
+  background: #fff1f0;
+  color: #c2410c;
+}
 .input-wrapper.disabled {
   border-color: #e5e7eb;
   background: #fbfbfc;
 }
+@media screen and (max-width: 960px) {
+  .inspection-task-panel {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+  .task-panel-actions,
+  .task-panel-actions.compact,
+  .task-panel-links,
+  .trust-legend {
+    justify-content: flex-start;
+    align-items: flex-start;
+  }
+}
 </style>
+
+
+
+
+

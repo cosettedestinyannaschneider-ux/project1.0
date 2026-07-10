@@ -13,6 +13,18 @@
       </view>
     </view>
 
+    <view class="guide-board">
+      <view class="guide-panel">
+        <text class="guide-panel-title">规则字段怎么填</text>
+        <text class="guide-panel-text">可见事实关键词用于匹配图片中看得见的对象、状态和动作；触发条件写“什么场景算违规”；所需证据写清图片是否足够，还是还需要台账、铭牌、作业票等资料。</text>
+        <text class="guide-panel-text">证据不足默认结论用于避免 AI 硬判。拿不准时优先设置为“需人工复核”，而不是直接给重大结论。</text>
+      </view>
+      <view class="guide-panel">
+        <text class="guide-panel-title">规则与条文绑定原则</text>
+        <text class="guide-panel-text">每条规则优先绑定 1-2 条最直接、最具体的主依据；宽泛法律条款只适合作为补充管理依据，不建议在报告正文里堆很多长条文。</text>
+        <text class="guide-panel-text">AI 生成规则只产出草稿，管理员审核通过后才会进入正式规则库，并且默认仍需手动启用。</text>
+      </view>
+    </view>
     <view class="summary-grid">
       <view class="summary-card">
         <text class="summary-value">{{ rules.length }}</text>
@@ -974,4 +986,10 @@ const removeClause = (clause) => {
   .rule-actions { justify-content: flex-end; }
   .modal-panel { width: 94vw; }
 }
+.guide-board { margin-bottom: 16px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.guide-panel { padding: 18px; background: #f8fbff; border: 1px solid #d7e7ff; border-radius: 12px; }
+.guide-panel-title { display: block; margin-bottom: 8px; font-size: 16px; font-weight: 700; color: #1d4ed8; }
+.guide-panel-text { display: block; color: #42526b; font-size: 13px; line-height: 1.7; }
+@media screen and (max-width: 900px) { .guide-board { grid-template-columns: 1fr; } }
 </style>
+

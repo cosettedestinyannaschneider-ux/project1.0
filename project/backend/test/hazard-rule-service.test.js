@@ -5,6 +5,7 @@ const hazardRuleDal = require('../dal/hazardRuleDal')
 const knowledgeCategoryDal = require('../dal/knowledgeCategoryDal')
 const {
   hazardRuleService,
+  HAZARD_RULE_SEED_PACK,
 } = require('../bll/hazardRuleService')
 
 const originalMethods = []
@@ -139,9 +140,27 @@ test('规则种子重复导入时按 seed_key 更新而不是重复创建', asyn
   ]
   let createCount = 0
   let updateCount = 0
+  const exactSeedClauses = [
+    { id: 31, source_title: '中华人民共和国消防法', source_code: '中华人民共和国主席令第八十一号', clause_no: '第二十八条' },
+    { id: 32, source_title: '中华人民共和国消防法', source_code: '中华人民共和国主席令第八十一号', clause_no: '第六十条' },
+    { id: 33, source_title: '中华人民共和国消防法', source_code: '中华人民共和国主席令第八十一号', clause_no: '第十六条' },
+    { id: 44, source_title: '中华人民共和国安全生产法', source_code: '中华人民共和国主席令第八十八号', clause_no: '第四十五条' },
+    { id: 45, source_title: '中华人民共和国安全生产法', source_code: '中华人民共和国主席令第八十八号', clause_no: '第五十七条' },
+    { id: 34, source_code: 'GB 46034-2025', clause_no: '6.2.3.16' },
+    { id: 35, source_code: 'GB 46034-2025', clause_no: '6.2.3.13.1' },
+    { id: 36, source_code: 'GB 46034-2025', clause_no: '6.2.3.13.2' },
+    { id: 37, source_code: 'GB 46034-2025', clause_no: '6.2.3.12.1' },
+    { id: 38, source_code: 'GB 46034-2025', clause_no: '6.2.3.12.2' },
+    { id: 39, source_code: 'GB 46768-2025', clause_no: '4.2.1' },
+    { id: 40, source_code: 'GB 46768-2025', clause_no: '5.2.1' },
+    { id: 41, source_code: 'GB 46768-2025', clause_no: '5.8.2' },
+    { id: 42, source_code: 'GB 46768-2025', clause_no: '5.10.1' },
+    { id: 43, source_code: 'GB 45067-2024', clause_no: '4.1' },
+  ]
+  const expectedActiveSeeds = HAZARD_RULE_SEED_PACK.filter((seed) => seed.primary_clause_selectors.length > 0).length
 
   patch(knowledgeCategoryDal, 'findAll', async () => categories)
-  patch(hazardRuleDal, 'searchVerifiedClausesForSeed', async () => [{ id: 31 }])
+  patch(hazardRuleDal, 'findVerifiedClausesBySelectors', async () => exactSeedClauses)
   patch(hazardRuleDal, 'findBySeedKey', async () => null)
   patch(hazardRuleDal, 'create', async () => {
     createCount += 1
@@ -150,23 +169,96 @@ test('规则种子重复导入时按 seed_key 更新而不是重复创建', asyn
 
   try {
     const first = await hazardRuleService.importSeedPack()
-    assert.equal(first.created_rules, first.total_rules)
-    assert.equal(createCount, first.total_rules)
+    assert.equal(first.created_rules, expectedActiveSeeds)
+    assert.equal(first.skipped_without_clause, first.total_rules - expectedActiveSeeds)
+    assert.equal(createCount, expectedActiveSeeds)
   } finally {
     restorePatches()
   }
 
   patch(knowledgeCategoryDal, 'findAll', async () => categories)
-  patch(hazardRuleDal, 'searchVerifiedClausesForSeed', async () => [{ id: 31 }])
+  patch(hazardRuleDal, 'findVerifiedClausesBySelectors', async () => exactSeedClauses)
   patch(hazardRuleDal, 'findBySeedKey', async (seedKey) => createRuleRecord({ id: seedKey.length, seed_key: seedKey }))
   patch(hazardRuleDal, 'updateById', async () => { updateCount += 1 })
+  patch(hazardRuleDal, 'setActive', async () => {})
   patch(hazardRuleDal, 'create', async () => { createCount += 1 })
 
   try {
     const second = await hazardRuleService.importSeedPack()
-    assert.equal(second.updated_rules, second.total_rules)
+    assert.equal(second.updated_rules, expectedActiveSeeds)
+    assert.equal(second.skipped_without_clause, second.total_rules - expectedActiveSeeds)
     assert.equal(second.created_rules, 0)
-    assert.equal(updateCount, second.total_rules)
+    assert.equal(updateCount, expectedActiveSeeds)
+  } finally {
+    restorePatches()
+  }
+})
+
+test('规则保存时保留条文主依据和补充依据类型', async () => {
+  let createdClauseRefs = null
+  patch(knowledgeCategoryDal, 'findById', async () => ({ id: 5, name: '消防安全' }))
+  patch(hazardRuleDal, 'findVerifiedClausesByIds', async () => [{ id: 101 }, { id: 102 }])
+  patch(hazardRuleDal, 'create', async (payload, clauseRefs) => {
+    createdClauseRefs = clauseRefs
+    return 88
+  })
+  patch(hazardRuleDal, 'findById', async () => createRuleRecord({
+    id: 88,
+    category_id: 5,
+    clause_refs: [
+      { clause_id: 101, basis_type: 'primary', note: '直接判定条款', source_title: '测试标准' },
+      { clause_id: 102, basis_type: 'supporting', note: '管理依据', source_title: '测试法律' },
+    ],
+  }))
+
+  try {
+    const created = await hazardRuleService.create(createRulePayload({
+      category_id: 5,
+      hazard_level: '一般隐患',
+      clause_refs: [
+        { clause_id: 101, basis_type: 'primary', note: '直接判定条款' },
+        { clause_id: 102, basis_type: 'supporting', note: '管理依据' },
+      ],
+    }))
+
+    assert.equal(created.id, 88)
+    assert.deepEqual(createdClauseRefs, [
+      { clause_id: 101, basis_type: 'primary', note: '直接判定条款' },
+      { clause_id: 102, basis_type: 'supporting', note: '管理依据' },
+    ])
+    assert.equal(created.clause_refs[0].basis_type, 'primary')
+    assert.equal(created.clause_refs[1].basis_type, 'supporting')
+  } finally {
+    restorePatches()
+  }
+})
+test('图片独立判断规则不能绑定产品技术或定义条款类型', async () => {
+  patch(knowledgeCategoryDal, 'findById', async () => ({ id: 4, name: '建筑施工安全' }))
+  patch(hazardRuleDal, 'findVerifiedClausesByIds', async () => [{ id: 11 }])
+  try {
+    await assert.rejects(
+      () => hazardRuleService.create(createRulePayload({
+        evidence_mode: 'image_only',
+        clause_type: '产品技术要求',
+      })),
+      /只有现场直接义务条款|必须使用现场直接义务条款/
+    )
+  } finally {
+    restorePatches()
+  }
+})
+
+test('需要量测或台账的规则不能配置为图片独立判断', async () => {
+  patch(knowledgeCategoryDal, 'findById', async () => ({ id: 4, name: '建筑施工安全' }))
+  patch(hazardRuleDal, 'findVerifiedClausesByIds', async () => [{ id: 11 }])
+  try {
+    await assert.rejects(
+      () => hazardRuleService.create(createRulePayload({
+        evidence_mode: 'image_only',
+        measurement_required: true,
+      })),
+      /需要量测或台账的规则不能配置为图片独立判断/
+    )
   } finally {
     restorePatches()
   }

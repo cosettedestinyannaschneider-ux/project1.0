@@ -1,17 +1,31 @@
 const db = require('./db')
 
+const BUSINESS_TIME_ZONE = process.env.BUSINESS_TIME_ZONE || 'Asia/Shanghai'
+
+/** 按业务时区生成 YYYY-MM-DD，避免 UTC 跨日导致任务编号日期提前。 */
+const currentBusinessDate = (value = new Date()) => {
+  const parts = new Intl.DateTimeFormat('zh-CN', {
+    timeZone: BUSINESS_TIME_ZONE,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(value)
+  const map = Object.fromEntries(parts.map((item) => [item.type, item.value]))
+  return `${map.year}-${map.month}-${map.day}`
+}
+
 /**
  * 将前端可能传入的 ISO 时间、日期字符串统一转换为 MySQL DATE 可接受的 YYYY-MM-DD。
  * 无法识别时使用当天日期，避免检查任务因为日期格式阻断主流程。
  */
 const normalizeDateOnly = (value) => {
-  if (!value) return new Date().toISOString().slice(0, 10)
+  if (!value) return currentBusinessDate()
   const text = String(value).trim()
   const datePart = text.match(/^\d{4}-\d{2}-\d{2}/)?.[0]
   if (datePart) return datePart
   const parsed = new Date(text)
-  if (!Number.isNaN(parsed.getTime())) return parsed.toISOString().slice(0, 10)
-  return new Date().toISOString().slice(0, 10)
+  if (!Number.isNaN(parsed.getTime())) return currentBusinessDate(parsed)
+  return currentBusinessDate()
 }
 
 /**
@@ -21,8 +35,8 @@ const normalizeDateOnly = (value) => {
  */
 const inspectionTaskDal = {
   /** 生成可读、可追溯的检查任务编号 */
-  async generateTaskNo() {
-    const datePart = new Date().toISOString().slice(0, 10).replace(/-/g, '')
+  async generateTaskNo(inspectionDate = null) {
+    const datePart = normalizeDateOnly(inspectionDate).replace(/-/g, '')
     for (let i = 0; i < 5; i += 1) {
       const suffix = String(Math.floor(Math.random() * 1000000)).padStart(6, '0')
       const taskNo = `IT-${datePart}-${suffix}`
@@ -34,7 +48,7 @@ const inspectionTaskDal = {
 
   /** 创建新的客户企业检查任务 */
   async create(data) {
-    const taskNo = data.taskNo || await this.generateTaskNo()
+    const taskNo = data.taskNo || await this.generateTaskNo(data.inspectionDate)
     const [res] = await db.execute(
       `INSERT INTO inspection_tasks
        (task_no, enterprise_id, inspector_id, inspection_date, location, requirement, status, remark)
@@ -167,7 +181,7 @@ const inspectionTaskDal = {
        LEFT JOIN (
          SELECT
            inspection_task_id,
-           COUNT(*) AS report_count,
+           SUM(CASE WHEN word_path IS NOT NULL OR pdf_path IS NOT NULL THEN 1 ELSE 0 END) AS report_count,
            SUM(CASE WHEN review_status = 'confirmed' THEN 1 ELSE 0 END) AS confirmed_report_count,
            SUM(CASE WHEN review_status = 'needs_review' OR review_required = 1 THEN 1 ELSE 0 END) AS needs_review_count,
            SUM(CASE WHEN confidence_level = 'high' THEN 1 ELSE 0 END) AS high_confidence_count,

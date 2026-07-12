@@ -1,4 +1,4 @@
-﻿/**
+/**
  * AI 服务模块
  * 负责对接大模型（豆包/DeepSeek/千问），实现隐患智能分析与会话管理
  *
@@ -12,7 +12,7 @@ const historyDal = require('../dal/historyDal')
 const sessionDal = require('../dal/sessionDal')
 const knowledgeClauseDal = require('../dal/knowledgeClauseDal')
 const modelConfigService = require('./modelConfigService')
-const { hazardAssessmentService, mergeLowConfidenceFallback } = require('./hazardAssessmentService')
+const { hazardAssessmentService, mergeAdvisoryAnalysis } = require('./hazardAssessmentService')
 const C = require('../common/Constants')
 require('dotenv').config()
 
@@ -287,52 +287,67 @@ const buildMessages = async (sessionId, userId, inspectionTaskId = null) => {
 }
 
 /**
- * 当本地规则和条文都未命中时，基于已抽取的图片事实生成低可信 AI 参考。
- * 该路径严禁编造法规编号、条款号或重大隐患正式结论。
+ * 为中、低可信结果补充完整的风险分析、可能后果、整改建议和报告草稿。
+ * 可信度只表达依据来源权威程度，不阻断业务结果生成。
  */
-const generateLowConfidenceFallback = async ({ client, modelName, prompt = '', enterprise = null, pendingImages = [] }) => {
+const generateAdvisoryAnalysis = async ({ client, modelName, prompt = '', enterprise = null, pendingImages = [] }) => {
   if (!pendingImages.length) return { items: [], general_suggestions: '' }
 
   const enterpriseText = enterprise
-    ? `企业信息：${enterprise.name || ''}，行业：${enterprise.industry || ''}，${enterprise.project_name ? '项目：' + enterprise.project_name + '，' : ''}${enterprise.region || ''}${enterprise.address || ''}`
+    ? '企业信息：' + (enterprise.name || '') + '，行业：' + (enterprise.industry || '') + '，' + (enterprise.project_name ? '项目：' + enterprise.project_name + '，' : '') + (enterprise.region || '') + (enterprise.address || '')
     : '企业信息：未提供'
 
-  const factLines = pendingImages.map((item) => (
-    `图片${item.image_id}：可见事实=${(item.visible_facts || []).join('；') || '未提取'}；证据不足=${(item.uncertain_points || []).join('；') || '无'}；建议关键词=${(item.suggested_keywords || []).join('、') || '无'}`
-  )).join('\n')
+  const factLines = pendingImages.map((item) => {
+    const refs = (item.legal_refs || []).slice(0, 3).map((ref) => (
+      '《' + (ref.source_title || '') + '》' + (ref.source_code ? '（' + ref.source_code + '）' : '') + (ref.clause_no || '') + '：' + (ref.content || '')
+    )).join('；')
+    return '图片' + item.image_id
+      + '：可信度=' + (item.confidence_level || 'low')
+      + '；依据类型=' + (item.analysis_basis_type || 'ai_fallback')
+      + '；可见事实=' + ((item.visible_facts || []).join('；') || '未提取')
+      + '；证据不足=' + ((item.uncertain_points || []).join('；') || '无')
+      + '；本地条文=' + (refs || '未找到')
+  }).join('\n')
 
-  const fallbackPrompt = `${prompt || '请根据图片可见事实给出安全生产检查低可信参考'}
-【企业信息】${enterpriseText}
-【待补充判断的图片事实】
-${factLines}
+  const advisoryPrompt = [
+    prompt || '请根据图片可见事实补充安全风险分析和整改建议',
+    '【企业信息】' + enterpriseText,
+    '【待补充分析的图片事实】',
+    factLines,
+    '',
+    '【任务要求】',
+    '1. 无论中可信还是低可信，都必须输出具体风险分析、可能后果、可执行整改建议和可选报告草稿。',
+    '2. 可信度只表示依据来源权威程度：中可信有本地条文参考；低可信只有 AI 事实分析。不要用“需人工复核”替代正文。',
+    '3. 中可信只能引用上方提供的本地条文，不得补写未提供的法规、标准编号或条款号。',
+    '4. 低可信不得编造法规名称、标准编号或条款号；依据说明应明确写“未找到本地规则或条文依据”。',
+    '4.1 不得从产品分类、结构、试验、标识或性能条款反向推导现场人员的佩戴、操作或管理义务。',
+    '5. 不得把中、低可信直接定性为重大隐患；可以描述风险严重性和可能后果，并把人工复核建议放在结尾。',
+    '6. 整改建议必须包含立即措施、后续整改和复查方式，不能只写“请人工复核”。',
+    '',
+    '【返回格式】',
+    '请只返回合法 JSON，不要 Markdown，不要代码块：',
+    '{',
+    '  "items": [',
+    '    {',
+    '      "image_id": 1,',
+    '      "hazard_description": "结合可见事实形成的现场问题描述",',
+    '      "risk_analysis": "异常为什么形成风险，以及影响了什么安全功能",',
+    '      "possible_consequences": "在未整改情况下可能导致的后果",',
+    '      "suggestion": "立即措施、后续整改和复查方式",',
+    '      "report_draft": "可由检查员选择采用的报告正文草稿",',
+    '      "uncertain_points": ["仍需现场确认的信息"]',
+    '    }',
+    '  ],',
+    '  "general_suggestions": "整体整改方向；最后说明可信度和人工复核边界"',
+    '}',
+  ].join('\n')
 
-【任务边界】
-1. 当前未命中本地隐患规则和已校验法规条文，你只能输出“低可信 AI 参考”。
-2. 不得编造任何法规名称、标准编号、条款号、处罚结论或检测结果。
-3. 不得输出“重大隐患”或“疑似重大隐患”的正式结论，只能使用“需人工复核”。
-4. 只能依据已给出的图片可见事实和用户补充要求，不能假设现场台账、审批、检测、培训或制度落实情况。
-5. 输出必须稳定、克制、可复核。
-
-【返回格式】
-请只返回合法 JSON，不要 Markdown，不要代码块：
-{
-  "items": [
-    {
-      "image_id": 1,
-      "hazard_description": "基于图片事实的低可信风险描述",
-      "suggestion": "保守整改建议",
-      "uncertain_points": ["需人工补充确认的信息"]
-    }
-  ],
-  "general_suggestions": "整体人工复核建议"
-}`
-
-  console.log(`[AIService] Low-confidence fallback using model: ${modelName}`)
+  console.log('[AIService] Advisory analysis using model: ' + modelName)
   const response = await client.chat.completions.create({
     model: modelName,
     messages: [
       { role: 'system', content: C.SYSTEM_PROMPT },
-      { role: 'user', content: fallbackPrompt },
+      { role: 'user', content: advisoryPrompt },
     ],
     max_tokens: C.AI_DEFAULT_MAX_TOKENS,
     temperature: C.AI_INSPECTION_TEMPERATURE,
@@ -344,6 +359,7 @@ ${factLines}
     general_suggestions: normalizeValue(parsed.general_suggestions || ''),
   }
 }
+
 const aiService = {
   /**
    * AI 处理入口（通用）
@@ -539,6 +555,8 @@ ${imageMetaText}
 1) image_facts 数量必须等于图片数量，image_id 使用图片清单中的 1、2、3。
 2) visible_facts 只能写图片中能直接看到的内容，不要推测后台管理制度、台账、审批、检测结果。
 3) can_continue_assessment 只有在图片与安全生产检查明显无关时为 false；现场图但证据不足时仍为 true，并把不足写入 uncertain_points。
+4) 每张现场图按以下类别逐项观察后再输出：人员与劳动防护用品、机械运动部件防护、临时用电、消防设施、通道出口、物料与地面状态；没有可见异常的类别不必写入。
+5) 人员头部清晰可见时，必须明确记录“已佩戴安全帽”“未佩戴安全帽”或“因遮挡无法确认”，不得省略头部防护状态。
 4) 输出必须稳定、简洁、可重复。`
 
     userContent.push({ type: 'text', text: factExtractionInstruction })
@@ -564,26 +582,26 @@ ${imageMetaText}
         prompt,
       })
 
-      if (Array.isArray(assessment.pending_fallback_images) && assessment.pending_fallback_images.length) {
+      if (Array.isArray(assessment.pending_advisory_images) && assessment.pending_advisory_images.length) {
         try {
-          const fallback = await generateLowConfidenceFallback({
+          const advisory = await generateAdvisoryAnalysis({
             client,
             modelName,
             prompt,
             enterprise,
-            pendingImages: assessment.pending_fallback_images,
+            pendingImages: assessment.pending_advisory_images,
           })
-          assessment = mergeLowConfidenceFallback(assessment, fallback)
-        } catch (fallbackError) {
-          console.warn('[AIService] Low-confidence fallback degraded to local placeholder:', fallbackError.message)
-          assessment = mergeLowConfidenceFallback(assessment, {
+          assessment = mergeAdvisoryAnalysis(assessment, advisory)
+        } catch (advisoryError) {
+          console.warn('[AIService] Advisory analysis degraded to local result:', advisoryError.message)
+          assessment = mergeAdvisoryAnalysis(assessment, {
             items: [],
-            general_suggestions: '低可信 AI 兜底调用失败，系统已返回基于图片可见事实的低可信占位结果，请人工复核。',
+            general_suggestions: assessment.comprehensive_opinion?.general_suggestions || '系统已保留本地分析结果；AI 补充分析暂不可用。',
           })
         }
       }
 
-      delete assessment.pending_fallback_images
+      delete assessment.pending_advisory_images
       const result = JSON.stringify(assessment, null, 2)
       console.log('[AIService] Hazard rule assessment completed.')
       return { result, sessionId, knowledgeRefs: assessment.legal_refs || [], assessment }
@@ -617,6 +635,9 @@ ${imageMetaText}
 3. 规则只是草稿，不要写“已确认重大隐患”等最终执法结论。
 4. 图片无法独立证明审批、台账、检测、检验状态时，image_evidence_supported 必须为 false，insufficient_evidence_level 应为“需人工复核”或“疑似重大隐患”。
 5. 如果条文只适合做管理要求，请生成“需人工复核”或“一般隐患”规则，不要强行生成重大隐患。
+6. 每条规则必须保持细颗粒度：一个规则只对应一个隐患对象和一个可见异常状态，不要把缺失、遮挡、过期、损坏等多个状态混成一条。
+7. 必备关键词必须来自图片可见事实。不同必备概念用逗号分隔，同一概念的同义表达用竖线分隔，例如“消火栓|消防设施，遮挡|阻碍开启|难以取用”；排除关键词用于避免相似场景误命中。
+8. clause_ids 仍只输出条文 ID 数组；主依据请优先放在数组前 1-2 位，宽泛法律条文放在后面作为补充依据。
 
 【规则所属分类】
 ${category?.name || '未指定分类'}
@@ -635,7 +656,13 @@ ${clauseContext}
       "name": "规则名称，简洁描述可观察隐患",
       "category_id": ${Number(category?.id || 0) || 'null'},
       "hazard_level": "一般隐患 | 疑似重大隐患 | 重大隐患 | 需人工复核",
-      "visible_fact_keywords": "用于匹配图片可见事实的关键词，使用中文逗号分隔",
+      "hazard_object": "隐患对象，例如灭火器、疏散通道、安全帽",
+      "abnormal_state": "异常状态，例如遮挡、缺失、未佩戴、锁闭",
+      "scene_scope": "适用场景范围，使用中文逗号分隔，例如施工现场、公众聚集场所",
+      "visible_fact_keywords": "兼容字段：用于匹配图片可见事实的关键词，使用中文逗号分隔",
+      "required_keywords": "必备概念组，逗号分隔不同必备概念，竖线分隔同义表达；每个概念组至少命中一个表达",
+      "optional_keywords": "可选增强关键词，命中越多相关性越高，使用中文逗号分隔",
+      "excluded_keywords": "排除关键词，出现时不得命中该规则，使用中文逗号分隔",
       "trigger_condition": "触发条件，说明看到什么事实时考虑命中该规则",
       "required_evidence": "所需证据，区分图片可见证据和需要补充的台账/检测/审批资料",
       "image_evidence_supported": true,
@@ -687,6 +714,3 @@ ${clauseContext}
 }
 
 module.exports = aiService
-
-
-

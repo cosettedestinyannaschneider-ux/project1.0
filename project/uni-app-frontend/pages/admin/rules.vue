@@ -69,7 +69,11 @@
           </view>
           <view class="rule-meta">
             <text>{{ rule.category_name || getCategoryName(rule.category_id) }}</text>
-            <text>{{ rule.image_evidence_supported ? '图片可独立判断' : '需补充资料' }}</text>
+            <text>{{ evidenceModeText(rule.evidence_mode) }}</text>
+            <text>{{ rule.clause_type || '现场直接义务' }}</text>
+            <text v-if="rule.measurement_required">需量测</text>
+            <text v-if="rule.record_required">需台账</text>
+            <text v-if="rule.required_context">需上下文</text>
             <text>依据 {{ rule.clause_ref_count || rule.clause_refs.length }} 条</text>
           </view>
           <text class="rule-condition">{{ rule.trigger_condition }}</text>
@@ -79,7 +83,7 @@
               :key="ref.clause_id"
               class="clause-chip"
             >
-              {{ ref.source_title }} {{ ref.clause_no || '' }}
+              {{ ref.basis_type === 'supporting' ? '补充依据' : '主依据' }} · {{ ref.source_code || ref.source_title }} {{ ref.clause_no || '' }}
             </text>
           </view>
         </view>
@@ -172,12 +176,15 @@
               </view>
               <view class="rule-meta">
                 <text>{{ draft.category_name || getCategoryName(draft.category_id) }}</text>
-                <text>{{ draft.image_evidence_supported ? '图片可独立判断' : '需补充资料' }}</text>
+                <text>{{ evidenceModeText(draft.evidence_mode) }}</text>
+                <text>{{ draft.clause_type || '现场直接义务' }}</text>
+                <text v-if="draft.measurement_required">需量测</text>
+                <text v-if="draft.record_required">需台账</text>
                 <text>依据 {{ draft.clause_ids.length }} 条</text>
               </view>
               <text class="rule-condition">{{ draft.trigger_condition }}</text>
               <view v-if="draft.clause_refs && draft.clause_refs.length" class="clause-preview">
-                <text v-for="ref in draft.clause_refs.slice(0, 3)" :key="ref.clause_id" class="clause-chip">{{ ref.source_title }} {{ ref.clause_no || '' }}</text>
+                <text v-for="ref in draft.clause_refs.slice(0, 3)" :key="ref.clause_id" class="clause-chip">{{ ref.basis_type === 'supporting' ? '补充依据' : '主依据' }} · {{ ref.source_code || ref.source_title }} {{ ref.clause_no || '' }}</text>
               </view>
               <view class="draft-actions">
                 <text v-if="draft.review_status === 'pending'" class="action-link" @click="openEditDraft(draft)">编辑</text>
@@ -224,16 +231,56 @@
               </picker>
             </view>
             <view class="form-item">
-              <text class="form-label">图片是否可独立判断</text>
-              <switch :checked="form.image_evidence_supported" @change="changeImageEvidence" />
+              <text class="form-label">证据模式</text>
+              <picker :range="evidenceModeOptions" range-key="name" @change="changeEvidenceMode"><view class="form-picker">{{ evidenceModeText(form.evidence_mode) }} ▾</view></picker>
+            </view>
+            <view class="form-item">
+              <text class="form-label">主依据条款类型</text>
+              <picker :range="clauseTypeOptions" @change="changeClauseType"><view class="form-picker">{{ form.clause_type }} ▾</view></picker>
+            </view>
+            <view class="form-item">
+              <text class="form-label">需要现场量测或检测</text>
+              <switch :checked="form.measurement_required" @change="changeMeasurementRequired" />
+            </view>
+            <view class="form-item">
+              <text class="form-label">需要台账或审批记录</text>
+              <switch :checked="form.record_required" @change="changeRecordRequired" />
+            </view>
+            <view class="form-item full">
+              <text class="form-label">所需行业、作业或设备上下文</text>
+              <input v-model="form.required_context" class="form-input" maxlength="500" placeholder="例如：动火作业、建筑施工现场、特定设备用途；图片独立判断可留空" />
             </view>
             <view class="form-item">
               <text class="form-label">启用规则</text>
               <switch :checked="form.is_active" @change="changeActive" />
             </view>
+            <view class="form-item">
+              <text class="form-label">隐患对象</text>
+              <input v-model="form.hazard_object" class="form-input" maxlength="100" placeholder="例如：灭火器、安全出口、作业人员安全帽" />
+            </view>
+            <view class="form-item">
+              <text class="form-label">异常状态</text>
+              <input v-model="form.abnormal_state" class="form-input" maxlength="100" placeholder="例如：遮挡、缺失、未佩戴" />
+            </view>
+            <view class="form-item full">
+              <text class="form-label">适用场景范围</text>
+              <input v-model="form.scene_scope" class="form-input" maxlength="300" placeholder="多个场景用逗号分隔，例如：施工现场、作业区域" />
+            </view>
             <view class="form-item full">
               <text class="form-label">可见事实关键词</text>
               <input v-model="form.visible_fact_keywords" class="form-input" maxlength="500" placeholder="多个关键词用逗号分隔" />
+            </view>
+            <view class="form-item full">
+              <text class="form-label">必备事实关键词</text>
+              <input v-model="form.required_keywords" class="form-input" maxlength="500" placeholder="逗号分隔必备概念，竖线分隔同义词，如：消火栓|消防设施，遮挡|阻碍开启" />
+            </view>
+            <view class="form-item full">
+              <text class="form-label">可选增强关键词</text>
+              <input v-model="form.optional_keywords" class="form-input" maxlength="500" placeholder="命中越多越相关，例如：安全帽，头部裸露，施工现场" />
+            </view>
+            <view class="form-item full">
+              <text class="form-label">排除关键词</text>
+              <input v-model="form.excluded_keywords" class="form-input" maxlength="500" placeholder="出现时不命中，例如：非作业人员，消防演练" />
             </view>
             <view class="form-item full">
               <text class="form-label">触发条件</text>
@@ -271,8 +318,12 @@
                 <view>
                   <text class="selected-title">{{ clause.source_title }}</text>
                   <text class="selected-meta">{{ clause.source_code || '未标注文号' }} · {{ clause.clause_no || '未标注条款号' }}</text>
+                  <text class="selected-meta">{{ clause.basis_type === 'supporting' ? '补充依据' : '主依据' }} · {{ clause.clause_type || '现场直接义务' }}</text>
                 </view>
-                <text class="remove-link" @click="removeClause(clause)">移除</text>
+                <view class="selected-actions">
+                  <text class="action-link" @click="toggleClauseBasis(clause)">{{ clause.basis_type === 'supporting' ? '设为主依据' : '设为补充' }}</text>
+                  <text class="remove-link" @click="removeClause(clause)">移除</text>
+                </view>
               </view>
             </view>
             <view v-if="clauseResults.length" class="clause-result-list">
@@ -331,6 +382,14 @@ const draftStatusOptions = [
   { key: 'rejected', name: '已驳回' },
   { key: 'all', name: '全部草稿' },
 ]
+const evidenceModeOptions = [
+  { key: 'image_only', name: '仅凭图片可判断' },
+  { key: 'image_plus_context', name: '图片 + 现场上下文' },
+  { key: 'image_plus_record', name: '图片 + 台账/记录' },
+  { key: 'image_plus_measurement', name: '图片 + 量测/检测' },
+  { key: 'manual_review', name: '仅人工复核' },
+]
+const clauseTypeOptions = ['现场直接义务', '管理要求', '产品技术要求', '定义说明', '处罚补充']
 const insufficientOptions = [
   { key: '需人工复核', name: '需人工复核' },
   { key: '疑似隐患', name: '疑似隐患' },
@@ -365,10 +424,21 @@ function createForm() {
     name: '',
     category_id: null,
     hazard_level: '一般隐患',
+    hazard_object: '',
+    abnormal_state: '',
+    scene_scope: '',
     visible_fact_keywords: '',
+    required_keywords: '',
+    optional_keywords: '',
+    excluded_keywords: '',
     trigger_condition: '',
     required_evidence: '',
     image_evidence_supported: true,
+    evidence_mode: 'image_only',
+    required_context: '',
+    measurement_required: false,
+    record_required: false,
+    clause_type: '现场直接义务',
     insufficient_evidence_level: '需人工复核',
     rectification_template: '',
     is_active: false,
@@ -447,6 +517,11 @@ const normalizeDraft = (item = {}) => ({
   id: Number(item.id),
   category_id: item.category_id ? Number(item.category_id) : null,
   image_evidence_supported: !!item.image_evidence_supported,
+  evidence_mode: item.evidence_mode || (item.image_evidence_supported ? 'image_only' : 'manual_review'),
+  required_context: String(item.required_context || ''),
+  measurement_required: !!item.measurement_required,
+  record_required: !!item.record_required,
+  clause_type: item.clause_type || '现场直接义务',
   clause_ids: Array.isArray(item.clause_ids) ? item.clause_ids.map(Number) : [],
   clause_refs: Array.isArray(item.clause_refs) ? item.clause_refs : [],
   approved_rule_id: item.approved_rule_id ? Number(item.approved_rule_id) : null,
@@ -457,6 +532,11 @@ const normalizeRule = (item = {}) => ({
   id: Number(item.id),
   category_id: item.category_id ? Number(item.category_id) : null,
   image_evidence_supported: !!item.image_evidence_supported,
+  evidence_mode: item.evidence_mode || (item.image_evidence_supported ? 'image_only' : 'manual_review'),
+  required_context: String(item.required_context || ''),
+  measurement_required: !!item.measurement_required,
+  record_required: !!item.record_required,
+  clause_type: item.clause_type || '现场直接义务',
   is_active: !!item.is_active,
   clause_refs: Array.isArray(item.clause_refs) ? item.clause_refs : [],
   clause_ids: Array.isArray(item.clause_ids) ? item.clause_ids.map(Number) : [],
@@ -494,8 +574,33 @@ const changeInsufficientLevel = (event) => {
   form.value.insufficient_evidence_level = insufficientOptions[event.detail.value]?.key || '需人工复核'
 }
 
-const changeImageEvidence = (event) => {
-  form.value.image_evidence_supported = !!event.detail.value
+const evidenceModeText = (mode) => evidenceModeOptions.find((item) => item.key === mode)?.name || '仅人工复核'
+
+const syncEvidenceMode = () => {
+  form.value.image_evidence_supported = form.value.evidence_mode === 'image_only'
+  if (form.value.evidence_mode === 'image_plus_record') form.value.record_required = true
+  if (form.value.evidence_mode === 'image_plus_measurement') form.value.measurement_required = true
+}
+
+const changeEvidenceMode = (event) => {
+  form.value.evidence_mode = evidenceModeOptions[event.detail.value]?.key || 'manual_review'
+  syncEvidenceMode()
+}
+
+const changeClauseType = (event) => {
+  form.value.clause_type = clauseTypeOptions[event.detail.value] || '现场直接义务'
+}
+
+const changeMeasurementRequired = (event) => {
+  form.value.measurement_required = !!event.detail.value
+  if (form.value.measurement_required && form.value.evidence_mode === 'image_only') form.value.evidence_mode = 'image_plus_measurement'
+  syncEvidenceMode()
+}
+
+const changeRecordRequired = (event) => {
+  form.value.record_required = !!event.detail.value
+  if (form.value.record_required && form.value.evidence_mode === 'image_only') form.value.evidence_mode = 'image_plus_record'
+  syncEvidenceMode()
 }
 
 const changeActive = (event) => {
@@ -526,15 +631,26 @@ const openEdit = (rule) => {
     name: rule.name,
     category_id: rule.category_id,
     hazard_level: rule.hazard_level,
+    hazard_object: rule.hazard_object || '',
+    abnormal_state: rule.abnormal_state || '',
+    scene_scope: rule.scene_scope || '',
     visible_fact_keywords: rule.visible_fact_keywords || '',
+    required_keywords: rule.required_keywords || '',
+    optional_keywords: rule.optional_keywords || '',
+    excluded_keywords: rule.excluded_keywords || '',
     trigger_condition: rule.trigger_condition || '',
     required_evidence: rule.required_evidence || '',
     image_evidence_supported: !!rule.image_evidence_supported,
+    evidence_mode: rule.evidence_mode || (rule.image_evidence_supported ? 'image_only' : 'manual_review'),
+    required_context: rule.required_context || '',
+    measurement_required: !!rule.measurement_required,
+    record_required: !!rule.record_required,
+    clause_type: rule.clause_type || '现场直接义务',
     insufficient_evidence_level: rule.insufficient_evidence_level || '需人工复核',
     rectification_template: rule.rectification_template || '',
     is_active: !!rule.is_active,
   }
-  selectedClauses.value = rule.clause_refs.map((item) => ({ ...item, id: Number(item.clause_id) }))
+  selectedClauses.value = rule.clause_refs.map((item) => ({ ...item, id: Number(item.clause_id), basis_type: item.basis_type || 'primary' }))
   clauseResults.value = []
   clauseKeyword.value = ''
   showModal.value = true
@@ -547,15 +663,26 @@ const openEditDraft = (draft) => {
     name: draft.name,
     category_id: draft.category_id,
     hazard_level: draft.hazard_level,
+    hazard_object: draft.hazard_object || '',
+    abnormal_state: draft.abnormal_state || '',
+    scene_scope: draft.scene_scope || '',
     visible_fact_keywords: draft.visible_fact_keywords || '',
+    required_keywords: draft.required_keywords || '',
+    optional_keywords: draft.optional_keywords || '',
+    excluded_keywords: draft.excluded_keywords || '',
     trigger_condition: draft.trigger_condition || '',
     required_evidence: draft.required_evidence || '',
     image_evidence_supported: !!draft.image_evidence_supported,
+    evidence_mode: draft.evidence_mode || (draft.image_evidence_supported ? 'image_only' : 'manual_review'),
+    required_context: draft.required_context || '',
+    measurement_required: !!draft.measurement_required,
+    record_required: !!draft.record_required,
+    clause_type: draft.clause_type || '现场直接义务',
     insufficient_evidence_level: draft.insufficient_evidence_level || '需人工复核',
     rectification_template: draft.rectification_template || '',
     is_active: false,
   }
-  selectedClauses.value = (draft.clause_refs || []).map((item) => ({ ...item, id: Number(item.clause_id || item.id) }))
+  selectedClauses.value = (draft.clause_refs || []).map((item, index) => ({ ...item, id: Number(item.clause_id || item.id), basis_type: item.basis_type || (index ? 'supporting' : 'primary') }))
   clauseResults.value = []
   clauseKeyword.value = ''
   showDraftModal.value = false
@@ -564,6 +691,7 @@ const openEditDraft = (draft) => {
 
 const closeModal = () => {
   showModal.value = false
+  editingDraftId.value = null
   form.value = createForm()
   selectedClauses.value = []
   clauseResults.value = []
@@ -572,14 +700,24 @@ const closeModal = () => {
 
 const buildRulePayload = () => ({
   ...form.value,
+  image_evidence_supported: form.value.evidence_mode === 'image_only',
   clause_ids: selectedClauses.value.map((item) => Number(item.id || item.clause_id)).filter(Boolean),
+  clause_refs: selectedClauses.value.map((item) => ({
+    clause_id: Number(item.id || item.clause_id),
+    basis_type: item.basis_type === 'supporting' ? 'supporting' : 'primary',
+    note: item.note || '',
+  })).filter((item) => item.clause_id > 0),
 })
 
 const saveRule = async () => {
   try {
-    const path = form.value.id ? '/api/admin/knowledge/rules/update' : '/api/admin/knowledge/rules/create'
-    await postAdmin(path, buildRulePayload())
-    showMessage(form.value.id ? '规则已更新' : '规则已新增', 'success')
+    const payload = buildRulePayload()
+    const path = editingDraftId.value
+      ? '/api/admin/knowledge/rules/drafts/update'
+      : (form.value.id ? '/api/admin/knowledge/rules/update' : '/api/admin/knowledge/rules/create')
+    if (editingDraftId.value) payload.id = editingDraftId.value
+    await postAdmin(path, payload)
+    showMessage(editingDraftId.value ? '规则草稿已保存' : (form.value.id ? '规则已更新' : '规则已新增'), 'success')
     closeModal()
     await fetchRules()
   } catch (error) {
@@ -775,7 +913,11 @@ const addClause = (clause) => {
     showMessage('该条文已关联')
     return
   }
-  selectedClauses.value.push(clause)
+  selectedClauses.value.push({ ...clause, basis_type: selectedClauses.value.length ? 'supporting' : 'primary' })
+}
+
+const toggleClauseBasis = (clause) => {
+  clause.basis_type = clause.basis_type === 'supporting' ? 'primary' : 'supporting'
 }
 
 const removeClause = (clause) => {
@@ -899,6 +1041,7 @@ const removeClause = (clause) => {
 .clause-preview { margin-top: 10px; display: flex; gap: 8px; flex-wrap: wrap; }
 .clause-chip { padding: 4px 8px; background: #f5f7fb; border-radius: 8px; color: #64748b; font-size: 11px; }
 .rule-actions { display: flex; align-items: flex-start; gap: 12px; flex-shrink: 0; }
+.selected-actions { display: flex; align-items: center; gap: 10px; flex-shrink: 0; }
 .action-link { color: #1677ff; font-size: 13px; cursor: pointer; }
 .action-link.danger { color: #d93025; }
 .empty-card {
@@ -992,4 +1135,3 @@ const removeClause = (clause) => {
 .guide-panel-text { display: block; color: #42526b; font-size: 13px; line-height: 1.7; }
 @media screen and (max-width: 900px) { .guide-board { grid-template-columns: 1fr; } }
 </style>
-

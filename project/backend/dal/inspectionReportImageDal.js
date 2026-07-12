@@ -26,7 +26,7 @@ const inspectionReportImageDal = {
       `SELECT hi.* FROM hazard_images hi
        JOIN inspection_report_images iri ON iri.image_id = hi.id
        WHERE iri.report_id = ?
-       ORDER BY iri.created_at ASC`,
+       ORDER BY iri.id ASC`,
       [reportId]
     )
     return rows

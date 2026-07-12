@@ -1,4 +1,4 @@
-﻿const db = require('./db')
+const db = require('./db')
 const { hasModelConfigSecret, encryptApiKey } = require('../bll/modelConfigCryptoService')
 const { LEGAL_KNOWLEDGE_CATEGORIES } = require('../common/legalKnowledgeTaxonomy')
 
@@ -36,6 +36,7 @@ const schemaInit = {
     await this.step09InspectionReportKnowledgeRefs()
     await this.step09InspectionReportRuleRefs()
     await this.step09HazardRules()
+    await this.step09HazardRuleDrafts()
     await this.step10_actionLogs()
     await this.step11_aiModelConfigs()
     await this.step12_reportTemplates()
@@ -174,6 +175,14 @@ const schemaInit = {
           FOREIGN KEY (user_id) REFERENCES users (id)
           ON DELETE CASCADE ON UPDATE CASCADE
       ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+    `)
+
+    // 企业档案由管理员维护；检查员只通过企业分配关系获得只读访问范围。
+    await db.execute(`
+      DELETE up
+      FROM user_permissions up
+      INNER JOIN users u ON u.id = up.user_id
+      WHERE u.role <> 'admin' AND up.permission_key = 'enterprise:manage'
     `)
   },
 
@@ -701,6 +710,11 @@ const schemaInit = {
         clause_no     VARCHAR(100)  DEFAULT NULL,
         content       TEXT          NOT NULL,
         keywords      VARCHAR(500)  DEFAULT NULL,
+        clause_type   VARCHAR(40)   NOT NULL DEFAULT '现场直接义务',
+        source_page_no INT           DEFAULT NULL,
+        ocr_confidence DECIMAL(5,4)  DEFAULT NULL,
+        quality_flags VARCHAR(500)   DEFAULT NULL,
+        manual_review_required TINYINT(1) NOT NULL DEFAULT 0,
         sort          INT           NOT NULL DEFAULT 0,
         status        VARCHAR(20)   NOT NULL DEFAULT 'active',
         created_at    TIMESTAMP     NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -723,6 +737,11 @@ const schemaInit = {
       'effective_date DATE DEFAULT NULL',
       "current_status VARCHAR(50) NOT NULL DEFAULT '现行有效'",
       "verification_status VARCHAR(50) NOT NULL DEFAULT 'pending'",
+      "clause_type VARCHAR(40) NOT NULL DEFAULT '现场直接义务'",
+      'source_page_no INT DEFAULT NULL',
+      'ocr_confidence DECIMAL(5,4) DEFAULT NULL',
+      'quality_flags VARCHAR(500) DEFAULT NULL',
+      'manual_review_required TINYINT(1) NOT NULL DEFAULT 0',
     ]) {
       await this._addColumn('knowledge_clauses', colDef)
     }
@@ -757,6 +776,11 @@ const schemaInit = {
         clause_no     VARCHAR(100)  DEFAULT NULL,
         content       TEXT          NOT NULL,
         keywords      VARCHAR(500)  DEFAULT NULL,
+        clause_type   VARCHAR(40)   NOT NULL DEFAULT '现场直接义务',
+        source_page_no INT           DEFAULT NULL,
+        ocr_confidence DECIMAL(5,4)  DEFAULT NULL,
+        quality_flags VARCHAR(500)   DEFAULT NULL,
+        manual_review_required TINYINT(1) NOT NULL DEFAULT 1,
         extraction_method VARCHAR(30) NOT NULL DEFAULT 'auto',
         confidence_level VARCHAR(20) NOT NULL DEFAULT 'medium',
         review_status VARCHAR(20) NOT NULL DEFAULT 'pending',
@@ -779,6 +803,11 @@ const schemaInit = {
     for (const colDef of [
       "extraction_method VARCHAR(30) NOT NULL DEFAULT 'auto'",
       "confidence_level VARCHAR(20) NOT NULL DEFAULT 'medium'",
+      "clause_type VARCHAR(40) NOT NULL DEFAULT '现场直接义务'",
+      'source_page_no INT DEFAULT NULL',
+      'ocr_confidence DECIMAL(5,4) DEFAULT NULL',
+      'quality_flags VARCHAR(500) DEFAULT NULL',
+      'manual_review_required TINYINT(1) NOT NULL DEFAULT 1',
       "review_status VARCHAR(20) NOT NULL DEFAULT 'pending'",
       'review_note VARCHAR(500) DEFAULT NULL',
       'reviewed_by INT DEFAULT NULL',
@@ -865,10 +894,21 @@ const schemaInit = {
         name                        VARCHAR(200)  NOT NULL,
         category_id                 INT           DEFAULT NULL,
         hazard_level                VARCHAR(50)   NOT NULL,
+        hazard_object               VARCHAR(100)  DEFAULT NULL,
+        abnormal_state              VARCHAR(100)  DEFAULT NULL,
+        scene_scope                 VARCHAR(300)  DEFAULT NULL,
         visible_fact_keywords       VARCHAR(500)  DEFAULT NULL,
+        required_keywords           VARCHAR(500)  DEFAULT NULL,
+        optional_keywords           VARCHAR(500)  DEFAULT NULL,
+        excluded_keywords           VARCHAR(500)  DEFAULT NULL,
         trigger_condition           TEXT          NOT NULL,
         required_evidence           TEXT          NOT NULL,
         image_evidence_supported    TINYINT(1)    NOT NULL DEFAULT 0,
+        evidence_mode               VARCHAR(40)   NOT NULL DEFAULT 'manual_review',
+        required_context             VARCHAR(500)  DEFAULT NULL,
+        measurement_required         TINYINT(1)    NOT NULL DEFAULT 0,
+        record_required              TINYINT(1)    NOT NULL DEFAULT 0,
+        clause_type                  VARCHAR(40)   NOT NULL DEFAULT '现场直接义务',
         insufficient_evidence_level VARCHAR(50)   NOT NULL DEFAULT '需人工复核',
         rectification_template      TEXT          NOT NULL,
         is_active                   TINYINT(1)    NOT NULL DEFAULT 0,
@@ -889,6 +929,8 @@ const schemaInit = {
         rule_id    INT       NOT NULL,
         clause_id  INT       NOT NULL,
         sort       INT       NOT NULL DEFAULT 0,
+        basis_type VARCHAR(30) NOT NULL DEFAULT 'primary',
+        note       VARCHAR(500) DEFAULT NULL,
         created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
         PRIMARY KEY (rule_id, clause_id),
         KEY idx_hrcr_clause_id (clause_id),
@@ -898,8 +940,19 @@ const schemaInit = {
 
     for (const colDef of [
       'seed_key VARCHAR(100) DEFAULT NULL',
+      'hazard_object VARCHAR(100) DEFAULT NULL',
+      'abnormal_state VARCHAR(100) DEFAULT NULL',
+      'scene_scope VARCHAR(300) DEFAULT NULL',
       'visible_fact_keywords VARCHAR(500) DEFAULT NULL',
+      'required_keywords VARCHAR(500) DEFAULT NULL',
+      'optional_keywords VARCHAR(500) DEFAULT NULL',
+      'excluded_keywords VARCHAR(500) DEFAULT NULL',
       'image_evidence_supported TINYINT(1) NOT NULL DEFAULT 0',
+      "evidence_mode VARCHAR(40) NOT NULL DEFAULT 'manual_review'",
+      'required_context VARCHAR(500) DEFAULT NULL',
+      'measurement_required TINYINT(1) NOT NULL DEFAULT 0',
+      'record_required TINYINT(1) NOT NULL DEFAULT 0',
+      "clause_type VARCHAR(40) NOT NULL DEFAULT '现场直接义务'",
       "insufficient_evidence_level VARCHAR(50) NOT NULL DEFAULT '需人工复核'",
       'is_active TINYINT(1) NOT NULL DEFAULT 0',
       "status VARCHAR(20) NOT NULL DEFAULT 'active'",
@@ -908,13 +961,19 @@ const schemaInit = {
       await this._addColumn('hazard_rules', colDef)
     }
 
+    // 旧规则按原图片证据字段回填，保持升级前的判定行为。
+    await db.execute(`UPDATE hazard_rules SET evidence_mode = CASE WHEN image_evidence_supported = 1 THEN 'image_only' ELSE 'manual_review' END WHERE evidence_mode IS NULL OR evidence_mode = '' OR (evidence_mode = 'manual_review' AND image_evidence_supported = 1)`)
+
     await this._addIndex('hazard_rules', 'uk_hazard_rules_seed_key', 'UNIQUE KEY uk_hazard_rules_seed_key (seed_key)')
     await this._addIndex('hazard_rules', 'idx_hr_category_id', 'KEY idx_hr_category_id (category_id)')
     await this._addIndex('hazard_rules', 'idx_hr_hazard_level', 'KEY idx_hr_hazard_level (hazard_level)')
     await this._addIndex('hazard_rules', 'idx_hr_is_active', 'KEY idx_hr_is_active (is_active)')
     await this._addIndex('hazard_rules', 'idx_hr_status', 'KEY idx_hr_status (status)')
     await this._addIndex('hazard_rule_clause_refs', 'idx_hrcr_clause_id', 'KEY idx_hrcr_clause_id (clause_id)')
+    await this._addColumn('hazard_rule_clause_refs', "basis_type VARCHAR(30) NOT NULL DEFAULT 'primary'")
+    await this._addColumn('hazard_rule_clause_refs', 'note VARCHAR(500) DEFAULT NULL')
     await this._addIndex('hazard_rule_clause_refs', 'idx_hrcr_sort', 'KEY idx_hrcr_sort (sort)')
+    await this._addIndex('hazard_rule_clause_refs', 'idx_hrcr_basis_type', 'KEY idx_hrcr_basis_type (basis_type)')
 
     await this._addFK('hazard_rules', 'fk_hr_category',
       'FOREIGN KEY (category_id) REFERENCES knowledge_categories (id) ON DELETE SET NULL ON UPDATE CASCADE')
@@ -935,10 +994,21 @@ const schemaInit = {
         name                        VARCHAR(200)  NOT NULL,
         category_id                 INT           DEFAULT NULL,
         hazard_level                VARCHAR(50)   NOT NULL,
+        hazard_object               VARCHAR(100)  DEFAULT NULL,
+        abnormal_state              VARCHAR(100)  DEFAULT NULL,
+        scene_scope                 VARCHAR(300)  DEFAULT NULL,
         visible_fact_keywords       VARCHAR(500)  DEFAULT NULL,
+        required_keywords           VARCHAR(500)  DEFAULT NULL,
+        optional_keywords           VARCHAR(500)  DEFAULT NULL,
+        excluded_keywords           VARCHAR(500)  DEFAULT NULL,
         trigger_condition           TEXT          NOT NULL,
         required_evidence           TEXT          NOT NULL,
         image_evidence_supported    TINYINT(1)    NOT NULL DEFAULT 0,
+        evidence_mode               VARCHAR(40)   NOT NULL DEFAULT 'manual_review',
+        required_context             VARCHAR(500)  DEFAULT NULL,
+        measurement_required         TINYINT(1)    NOT NULL DEFAULT 0,
+        record_required              TINYINT(1)    NOT NULL DEFAULT 0,
+        clause_type                  VARCHAR(40)   NOT NULL DEFAULT '现场直接义务',
         insufficient_evidence_level VARCHAR(50)   NOT NULL DEFAULT '需人工复核',
         rectification_template      TEXT          NOT NULL,
         clause_ids_json             TEXT          NOT NULL,
@@ -961,6 +1031,23 @@ const schemaInit = {
         KEY idx_hrd_approved_rule_id (approved_rule_id)
       ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
     `)
+
+    for (const colDef of [
+      'hazard_object VARCHAR(100) DEFAULT NULL',
+      'abnormal_state VARCHAR(100) DEFAULT NULL',
+      'scene_scope VARCHAR(300) DEFAULT NULL',
+      'required_keywords VARCHAR(500) DEFAULT NULL',
+      'optional_keywords VARCHAR(500) DEFAULT NULL',
+      'excluded_keywords VARCHAR(500) DEFAULT NULL',
+      "evidence_mode VARCHAR(40) NOT NULL DEFAULT 'manual_review'",
+      'required_context VARCHAR(500) DEFAULT NULL',
+      'measurement_required TINYINT(1) NOT NULL DEFAULT 0',
+      'record_required TINYINT(1) NOT NULL DEFAULT 0',
+      "clause_type VARCHAR(40) NOT NULL DEFAULT '现场直接义务'",
+    ]) {
+      await this._addColumn('hazard_rule_drafts', colDef)
+    }
+    await db.execute(`UPDATE hazard_rule_drafts SET evidence_mode = CASE WHEN image_evidence_supported = 1 THEN 'image_only' ELSE 'manual_review' END WHERE evidence_mode IS NULL OR evidence_mode = '' OR (evidence_mode = 'manual_review' AND image_evidence_supported = 1)`)
 
     await this._addIndex('hazard_rule_drafts', 'idx_hrd_category_id', 'KEY idx_hrd_category_id (category_id)')
     await this._addIndex('hazard_rule_drafts', 'idx_hrd_review_status', 'KEY idx_hrd_review_status (review_status)')
@@ -1137,7 +1224,3 @@ const schemaInit = {
 }
 
 module.exports = schemaInit
-
-
-
-

@@ -1,4 +1,4 @@
-﻿const db = require('./db')
+const db = require('./db')
 const { ACTIVE_LEGAL_CLAUSE_STATUSES } = require('../common/legalClauseStatus')
 
 const ACTIVE_STATUS_PLACEHOLDERS = ACTIVE_LEGAL_CLAUSE_STATUSES.map(() => '?').join(', ')
@@ -29,10 +29,10 @@ const CLAUSE_INSERT_SQL = `
     (
       knowledge_id, category_id, source_title, source_code, source_url,
       issuing_authority, document_type, publish_date, effective_date,
-      current_status, verification_status, clause_no, content, keywords,
+      current_status, verification_status, clause_no, content, keywords, clause_type, source_page_no, ocr_confidence, quality_flags, manual_review_required,
       sort, status
     )
-  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 `
 
 /** 将条款对象整理为 SQL 参数 */
@@ -51,6 +51,11 @@ const buildClauseParams = (knowledgeId, clause = {}) => [
   clause.clause_no || null,
   clause.content || '',
   clause.keywords || null,
+  clause.clause_type || '现场直接义务',
+  clause.source_page_no || null,
+  clause.ocr_confidence === null || clause.ocr_confidence === undefined ? null : Number(clause.ocr_confidence),
+  clause.quality_flags || null,
+  clause.manual_review_required ? 1 : 0,
   Number(clause.sort || 0) || 0,
   clause.status || 'active',
 ]

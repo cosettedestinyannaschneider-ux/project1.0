@@ -294,6 +294,13 @@ const app = (() => {
     }))
   ))
 
+  patch(aiService, 'processAI', async () => ({
+    result: '这是任务内纯文本对话的测试回复，用于确认普通任务对话只保存过程记录。',
+    sessionId: 'session-text-mock',
+    businessScopeRefusal: false,
+    knowledgeRefs: [],
+  }))
+
   patch(aiService, 'processHazardImagesInspection', async () => ({
     result: JSON.stringify({
       scene_status: 'related',
@@ -320,7 +327,7 @@ const app = (() => {
       confidence_level: 'high',
       analysis_basis_type: 'local_rule',
       fallback_used: false,
-      basis_notice: '?????????????????????',
+      basis_notice: '命中本地启用规则，并关联已校验法规条文。',
       review_required: false,
       report_allowed: true,
       report_block_reason: '',
@@ -368,7 +375,10 @@ const app = (() => {
     file_path: testReportRelativePath,
   }]))
   patch(inspectionReportKnowledgeRefDal, 'replaceByReportId', async () => undefined)
+  patch(inspectionReportKnowledgeRefDal, 'findByReportId', async () => ([{ source_title: 'Test Clause', clause_no: 'Art.1', content: 'Test clause content' }]))
+  patch(inspectionReportKnowledgeRefDal, 'findByReportIds', async () => new Map())
   patch(inspectionReportRuleRefDal, 'replaceByReportId', async () => undefined)
+  patch(inspectionReportRuleRefDal, 'findByReportId', async () => ([{ name: 'Blocked Exit Rule', hazard_level: 'general' }]))
   patch(inspectionReportRuleRefDal, 'findByReportIds', async () => new Map())
   patch(inspectionReportRuleRefDal, 'deleteByReportId', async () => undefined)
 
@@ -556,6 +566,21 @@ test('规则草稿接口缺少管理员身份时拒绝访问', async () => {
   assert.equal(res.body.code, ErrorCode.ADMIN_REQUIRED)
 })
 
+test('OCR 上传和原页预览接口只允许管理员访问', async () => {
+  const uploadRes = await request(app)
+    .post('/api/admin/knowledge/ocr/upload')
+    .set('Authorization', 'Bearer user-token')
+    .expect(200)
+  assert.equal(uploadRes.body.success, false)
+  assert.equal(uploadRes.body.code, ErrorCode.ADMIN_REQUIRED)
+
+  const previewRes = await request(app)
+    .get('/api/admin/knowledge/drafts/7/source-page')
+    .set('Authorization', 'Bearer user-token')
+    .expect(200)
+  assert.equal(previewRes.body.success, false)
+  assert.equal(previewRes.body.code, ErrorCode.ADMIN_REQUIRED)
+})
 test('管理员可生成并审核 AI 规则草稿', async () => {
   const listRes = await request(app)
     .post('/api/admin/knowledge/rules/drafts/list')
@@ -654,6 +679,58 @@ test('POST /api/hazard/analyze 使用 mock AI 保存待确认初判，不直接�
   assert.equal(res.body.rule_refs[0].name, '消防通道堵塞')
 })
 
+test('POST /api/hazard/analyze AI 服务失败时不写入报告记录', async () => {
+  const originalAnalyze = aiService.processHazardImagesInspection
+  const originalCreateHistory = historyDal.createHistory
+  let createCalled = false
+  aiService.processHazardImagesInspection = async () => {
+    throw new Error('AI 服务暂时不可用：Connection error.')
+  }
+  historyDal.createHistory = async () => {
+    createCalled = true
+    return 999
+  }
+
+  try {
+    const res = await request(app)
+      .post('/api/hazard/analyze')
+      .set('Authorization', 'Bearer user-token')
+      .send({
+        prompt: '检查图片',
+        image_ids: [7],
+        inspection_task_id: 31,
+        model_id: 3,
+      })
+      .expect(200)
+
+    assert.equal(res.body.success, false)
+    assert.equal(res.body.code, ErrorCode.AI_SERVICE_ERROR)
+    assert.equal(createCalled, false)
+  } finally {
+    aiService.processHazardImagesInspection = originalAnalyze
+    historyDal.createHistory = originalCreateHistory
+  }
+})
+test('POST /api/process 在检查任务内发送纯文本对话时只保存过程记录，不生成正式报告', async () => {
+  const res = await request(app)
+    .post('/api/process')
+    .set('Authorization', 'Bearer user-token')
+    .send({
+      prompt: '仅测试任务内纯文本对话，不上传图片。',
+      inspection_task_id: 31,
+      model_id: 3,
+    })
+    .expect(200)
+
+  assert.equal(res.body.code, ErrorCode.SUCCESS)
+  assert.equal(res.body.inspection_task_id, 31)
+  assert.equal(res.body.enterprise_id, 21)
+  assert.equal(res.body.wordPath, null)
+  assert.equal(res.body.pdfPath, null)
+  assert.equal(res.body.report_allowed, false)
+  assert.match(res.body.report_block_reason, /普通任务对话仅作为过程记录/)
+})
+
 
 test('POST /api/history/review/confirm 人工确认后生成正式 Word/PDF 报告链接', async () => {
   const res = await request(app)
@@ -709,4 +786,3 @@ test('POST /api/hazard/analyze 普通用户缺少分析权限时拒绝访问', a
   assert.equal(res.body.success, false)
   assert.equal(res.body.code, ErrorCode.PERMISSION_DENIED)
 })
-

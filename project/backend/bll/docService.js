@@ -203,6 +203,12 @@ const normalizeRuleRefs = (rules = []) => (Array.isArray(rules) ? rules : [])
     hazard_level: normalizeText(rule.hazard_level),
     evidence_sufficiency: normalizeText(rule.evidence_sufficiency),
     judgment_reason: normalizeText(rule.judgment_reason || rule.reason),
+    evidence_mode: normalizeText(rule.evidence_mode),
+    required_context: normalizeText(rule.required_context),
+    measurement_required: rule.measurement_required === true || Number(rule.measurement_required || 0) === 1,
+    record_required: rule.record_required === true || Number(rule.record_required || 0) === 1,
+    clause_type: normalizeText(rule.clause_type),
+    missing_evidence: normalizeArrayText(rule.missing_evidence),
   }))
   .filter((rule) => rule.name)
 
@@ -212,6 +218,9 @@ const normalizeLegalRefs = (refs = []) => (Array.isArray(refs) ? refs : [])
     code: normalizeText(ref.source_code || ref.code),
     clause: normalizeText(ref.clause_no || ref.clause),
     content: normalizeText(ref.content),
+    basis_type: normalizeText(ref.basis_type) || 'primary',
+    clause_type: normalizeText(ref.clause_type),
+    source_page_no: Number(ref.source_page_no || 0) || null,
   }))
   .filter((ref) => ref.name || ref.content)
 
@@ -221,6 +230,13 @@ const normalizeItem = (item, index, enterprise) => ({
   hazard_level: normalizeText(item.hazard_level || item.level) || DEFAULT_HAZARD_LEVEL,
   basis: normalizeText(item.basis || item.reference || item.standard),
   suggestion: normalizeText(item.suggestion || item.measure || item.action),
+  risk_analysis: normalizeText(item.risk_analysis),
+  possible_consequences: normalizeText(item.possible_consequences),
+  report_draft: normalizeText(item.report_draft),
+  conclusion_source: normalizeText(item.conclusion_source),
+  basis_source: normalizeText(item.basis_source),
+  suggestion_source: normalizeText(item.suggestion_source),
+  ai_advisory_used: item.ai_advisory_used === true,
   responsibility: normalizeText(item.responsibility || item.owner) || DEFAULT_RESPONSIBILITY,
   enterprise_name: normalizeText(item.enterprise_name || enterprise.name),
   location: normalizeText(item.location || enterprise.project_name || enterprise.region || enterprise.address),
@@ -230,6 +246,10 @@ const normalizeItem = (item, index, enterprise) => ({
   legal_refs: normalizeLegalRefs(item.legal_refs),
   evidence_sufficiency: normalizeText(item.evidence_sufficiency),
   review_required: item.review_required === true,
+  confidence_level: normalizeText(item.confidence_level),
+  analysis_basis_type: normalizeText(item.analysis_basis_type),
+  missing_evidence: normalizeArrayText(item.missing_evidence),
+  matching_explanation: normalizeText(item.matching_explanation),
 })
 
 
@@ -268,6 +288,7 @@ const formatRulesSummary = (rules = []) => normalizeRuleRefs(rules)
   .join('；')
 
 const formatLegalRefsSummary = (refs = []) => normalizeLegalRefs(refs)
+  .slice(0, 6)
   .map((ref, index) => `${index + 1}. ${normalizeReferenceValue({ name: ref.name, code: ref.code, clause: ref.clause, content: ref.content })}`)
   .join('')
 
@@ -275,21 +296,22 @@ const enrichItemForReport = (item) => {
   const facts = normalizeArrayText(item.visible_facts)
   const uncertain = normalizeArrayText(item.uncertain_points)
   const rules = normalizeRuleRefs(item.matched_rules)
-  const legalRefs = normalizeLegalRefs(item.legal_refs)
+  const baseDescription = normalizeText(item.report_draft || item.hazard_description) || '现场隐患待复核'
   const detailLines = []
-  if (facts.length) detailLines.push(`可见事实：${facts.join('；')}`)
-  if (rules.length) detailLines.push(`命中规则：${formatRulesSummary(rules)}`)
+  if (item.risk_analysis) detailLines.push('风险分析：' + item.risk_analysis)
+  if (item.possible_consequences) detailLines.push('可能后果：' + item.possible_consequences)
+  if (facts.length && !/可见事实/.test(baseDescription)) detailLines.push(`可见事实：${facts.join('；')}`)
+  if (rules.length && !/命中规则/.test(baseDescription)) detailLines.push(`命中规则：${formatRulesSummary(rules)}`)
   if (item.evidence_sufficiency) detailLines.push(`证据充分性：${evidenceLabel(item.evidence_sufficiency)}`)
   if (uncertain.length) detailLines.push(`需补充资料：${uncertain.join('；')}`)
-  if (legalRefs.length) detailLines.push(`法规条文依据：${formatLegalRefsSummary(legalRefs)}`)
 
   return {
     ...item,
     hazard_description: detailLines.length
-      ? `${item.hazard_description || '现场隐患待复核'}\n${detailLines.join('\n')}`
-      : item.hazard_description,
+      ? `${baseDescription}\n${detailLines.join('\n')}`
+      : baseDescription,
     suggestion: item.review_required
-      ? `${item.suggestion || '建议结合现场情况补充具体整改措施。'}\n复核要求：该项为 AI 初判结果，需由安全管理人员确认后作为正式结论。`
+      ? `${item.suggestion || '建议结合现场情况补充具体整改措施。'}\n复核提示：可信度表示依据来源等级，请在报告签发前确认条文适用性和现场补充证据。`
       : item.suggestion,
   }
 }
@@ -401,6 +423,11 @@ const parseResult = (resultText, enterprise) => {
         uncertain_points: normalizeArrayText(data.uncertain_points),
         matched_rules: normalizeRuleRefs(data.matched_rules),
         legal_refs: normalizeLegalRefs(data.legal_refs),
+        confidence_level: normalizeText(data.confidence_level),
+        analysis_basis_type: normalizeText(data.analysis_basis_type),
+        fallback_used: data.fallback_used === true || Number(data.fallback_used || 0) === 1,
+        basis_notice: normalizeText(data.basis_notice),
+        source_trace: data.source_trace && typeof data.source_trace === 'object' ? data.source_trace : {},
       },
       rawText: '',
       isStructured: items.length > 0,
@@ -454,6 +481,7 @@ const normalizeEnterprise = (enterprise = {}) => ({
   address: normalizeText(enterprise.address) || '待补充',
   contact: normalizeText(enterprise.contact) || '待补充',
   phone: normalizeText(enterprise.phone) || '待补充',
+  email: normalizeText(enterprise.email),
   industry: normalizeText(enterprise.industry) || '待补充',
   enterprise_type: normalizeText(enterprise.enterprise_type) || '待补充',
   scale: normalizeText(enterprise.scale) || '待补充',
@@ -476,10 +504,11 @@ const buildReportData = ({ prompt, result, imagePaths = [], enterprise, reportMe
 
   const enrichedItems = items.map(enrichItemForReport)
 
+  // 正文检查依据只展示各隐患项的主依据，完整规则/条文引用仍保存在报告快照表中。
   const finalStandards = mergeReferenceStandards(
-    parsed.referenceStandards,
-    enrichedItems.flatMap((item) => [item.basis, ...normalizeLegalRefs(item.legal_refs).map((ref) => normalizeReferenceValue({ name: ref.name, code: ref.code, clause: ref.clause, content: ref.content }))])
-  )
+    parsed.assessment ? [] : parsed.referenceStandards,
+    enrichedItems.map((item) => item.basis)
+  ).slice(0, 6)
 
   const opinion = (
     parsed.comprehensiveOpinion
@@ -507,7 +536,27 @@ const buildReportData = ({ prompt, result, imagePaths = [], enterprise, reportMe
   const reportBlockReason = normalizeText(reportMeta.report_block_reason || assessment?.report_block_reason)
   const taskNo = normalizeText(reportMeta.task_no)
   const taskInspectionDate = normalizeText(reportMeta.task_inspection_date || reportMeta.inspection_date)
+  const taskLocation = normalizeText(reportMeta.task_location || reportMeta.location)
+  const taskRequirement = normalizeText(reportMeta.task_requirement || reportMeta.requirement)
   const inspectorName = normalizeText(reportMeta.inspector_name || normalizedEnterprise.inspector_name)
+  const matchedRuleSource = Array.isArray(reportMeta.rule_refs) && reportMeta.rule_refs.length
+    ? reportMeta.rule_refs
+    : Array.isArray(reportMeta.ruleRefs) && reportMeta.ruleRefs.length
+      ? reportMeta.ruleRefs
+      : Array.isArray(assessment?.matched_rules) && assessment.matched_rules.length
+        ? assessment.matched_rules
+        : items.flatMap((item) => item.matched_rules || [])
+  const matchedRuleRefs = normalizeRuleRefs(matchedRuleSource)
+  const legalReferenceSource = Array.isArray(reportMeta.knowledge_refs) && reportMeta.knowledge_refs.length
+    ? reportMeta.knowledge_refs
+    : Array.isArray(reportMeta.knowledgeRefs) && reportMeta.knowledgeRefs.length
+      ? reportMeta.knowledgeRefs
+      : Array.isArray(assessment?.legal_refs) && assessment.legal_refs.length
+        ? assessment.legal_refs
+        : items.flatMap((item) => item.legal_refs || [])
+  const legalReferenceRefs = normalizeLegalRefs(legalReferenceSource)
+  const matchedRuleSummary = formatRulesSummary(matchedRuleRefs)
+  const legalRefSummary = formatLegalRefsSummary(legalReferenceRefs)
 
   return {
     prompt: normalizeText(prompt) || '无',
@@ -532,7 +581,11 @@ const buildReportData = ({ prompt, result, imagePaths = [], enterprise, reportMe
       report_block_reason: reportBlockReason,
       task_no: taskNo,
       inspection_date: taskInspectionDate,
+      task_location: taskLocation,
+      task_requirement: taskRequirement,
       inspector_name: inspectorName,
+      matched_rule_summary: matchedRuleSummary,
+      legal_ref_summary: legalRefSummary,
     },
   }
 }
@@ -635,9 +688,9 @@ const writeWordReportFromTemplate = async ({ reportData, compilerUnit, auditorNa
     referenceStandards: reportData.referenceStandards,
     comprehensiveOpinion: reportData.comprehensiveOpinion,
     imagePaths: reportData.imagePaths,
-    compilerUnit,
+    compilerUnit: normalizeText(compilerUnit) || process.env.REPORT_COMPILER_UNIT || '安全生产社会化服务机构',
     auditorName,
-    inspectionDate: formatDateCN(reportData.enterprise.inspection_date),
+    inspectionDate: formatDateCN(reportData.reportMeta.inspection_date || reportData.enterprise.inspection_date),
     reportMeta: reportData.reportMeta,
   }
 
@@ -768,10 +821,10 @@ const buildWordChildren = ({ prompt, enterprise, items, referenceStandards, comp
     spacing: { after: 900 },
   }))
   children.push(valueTable([
-    ['编制单位', 'XXXX安全技术咨询有限公司'],
-    ['编制人员', enterprise.inspector_name],
+    ['编制单位', process.env.REPORT_COMPILER_UNIT || '安全生产社会化服务机构'],
+    ['编制人员', reportMeta.inspector_name || enterprise.inspector_name || '待补充'],
     ['审核人员', '待补充'],
-    ['编制日期', formatDateCN(enterprise.inspection_date)],
+    ['编制日期', formatDateCN(reportMeta.inspection_date || enterprise.inspection_date)],
     ['联系电话', enterprise.phone],
     ['电子邮箱', '待补充'],
   ]))
@@ -816,14 +869,20 @@ const buildWordChildren = ({ prompt, enterprise, items, referenceStandards, comp
   children.push(paragraph(`此次检查覆盖了${titlePrefix}所有场所。`))
   if (prompt) children.push(paragraph(`排查说明：${prompt}`, { size: 22 }))
   children.push(valueTable([
+    ['被检查企业', enterprise.name || '待补充'],
+    ['所属行业', enterprise.industry || '待补充'],
     ['检查任务编号', reportMeta.task_no || '待补充'],
     ['检查员', reportMeta.inspector_name || enterprise.inspector_name || '待补充'],
     ['检查日期', formatDateCN(reportMeta.inspection_date || enterprise.inspection_date)],
+    ['检查地点', reportMeta.task_location || enterprise.region || enterprise.address || '待补充'],
+    ['检查要求', reportMeta.task_requirement || prompt || '待补充'],
     ['可信度等级', reportMeta.confidence_label || confidenceLabel(reportMeta.confidence_level)],
     ['依据来源类型', reportMeta.analysis_basis_label || basisTypeLabel(reportMeta.analysis_basis_type)],
     ['人工复核状态', reportMeta.review_status_label || reviewStatusLabel(reportMeta.review_status)],
   ]))
   if (reportMeta.basis_notice) children.push(paragraph(`依据说明：${reportMeta.basis_notice}`, { size: 22 }))
+  if (reportMeta.matched_rule_summary) children.push(paragraph(`命中规则摘要：${reportMeta.matched_rule_summary}`, { size: 22 }))
+  if (reportMeta.legal_ref_summary) children.push(paragraph(`关联条文摘要：${reportMeta.legal_ref_summary}`, { size: 22 }))
   if (reportMeta.review_comment) children.push(paragraph(`复核意见：${reportMeta.review_comment}`, { size: 22 }))
   if (reportMeta.report_allowed === false && reportMeta.report_block_reason) children.push(paragraph(`报告限制说明：${reportMeta.report_block_reason}`, { size: 22 }))
 
@@ -1023,7 +1082,7 @@ const writePdfReport = async ({ prompt, result, imagePaths = [], enterprise, com
 
   addPage()
   writeTitle('目  录', 18)
-  ['一、隐患排查', '    （一）隐患排查形式', '    （二）检查依据', '    （三）现场问题隐患及整改建议措施清单', '二、隐患排查综合意见', '    （一）安全管理改进方向及建议', '    （二）综合建议'].forEach((line) => writePara(line, { size: 12, after: 0.25 }))
+  ;['一、隐患排查', '    （一）隐患排查形式', '    （二）检查依据', '    （三）现场问题隐患及整改建议措施清单', '二、隐患排查综合意见', '    （一）安全管理改进方向及建议', '    （二）综合建议'].forEach((line) => writePara(line, { size: 12, after: 0.25 }))
 
   addPage()
   writeTitle(reportData.enterprise.name, 17)
@@ -1032,13 +1091,19 @@ const writePdfReport = async ({ prompt, result, imagePaths = [], enterprise, com
   writeSectionTitle('一、隐患排查')
   writeSectionTitle('（一）隐患排查形式')
   writePara(`本次隐患排查采用资料核对、现场照片识别与安全生产法规标准比对相结合的方式开展。排查说明：${reportData.prompt || '无'}`, { size: 11, indent: 22 })
+  writePara(`被检查企业：${reportData.enterprise.name || '待补充'}`, { size: 11, indent: 22, after: 0.25 })
+  writePara(`所属行业：${reportData.enterprise.industry || '待补充'}`, { size: 11, indent: 22, after: 0.25 })
   writePara(`检查任务编号：${reportData.reportMeta.task_no || '待补充'}`, { size: 11, indent: 22, after: 0.25 })
   writePara(`检查员：${reportData.reportMeta.inspector_name || reportData.enterprise.inspector_name || '待补充'}`, { size: 11, indent: 22, after: 0.25 })
   writePara(`检查日期：${formatDateCN(reportData.reportMeta.inspection_date || reportData.enterprise.inspection_date)}`, { size: 11, indent: 22, after: 0.25 })
+  writePara(`检查地点：${reportData.reportMeta.task_location || reportData.enterprise.region || reportData.enterprise.address || '待补充'}`, { size: 11, indent: 22, after: 0.25 })
+  writePara(`检查要求：${reportData.reportMeta.task_requirement || reportData.prompt || '待补充'}`, { size: 11, indent: 22, after: 0.25 })
   writePara(`可信度等级：${reportData.reportMeta.confidence_label || confidenceLabel(reportData.reportMeta.confidence_level)}`, { size: 11, indent: 22, after: 0.25 })
   writePara(`依据来源类型：${reportData.reportMeta.analysis_basis_label || basisTypeLabel(reportData.reportMeta.analysis_basis_type)}`, { size: 11, indent: 22, after: 0.25 })
   writePara(`人工复核状态：${reportData.reportMeta.review_status_label || reviewStatusLabel(reportData.reportMeta.review_status)}`, { size: 11, indent: 22, after: 0.25 })
   if (reportData.reportMeta.basis_notice) writePara(`依据说明：${reportData.reportMeta.basis_notice}`, { size: 11, indent: 22, after: 0.25 })
+  if (reportData.reportMeta.matched_rule_summary) writePara(`命中规则摘要：${reportData.reportMeta.matched_rule_summary}`, { size: 11, indent: 22, after: 0.25 })
+  if (reportData.reportMeta.legal_ref_summary) writePara(`关联条文摘要：${reportData.reportMeta.legal_ref_summary}`, { size: 11, indent: 22, after: 0.25 })
   if (reportData.reportMeta.review_comment) writePara(`复核意见：${reportData.reportMeta.review_comment}`, { size: 11, indent: 22, after: 0.25 })
   if (reportData.reportMeta.report_allowed === false && reportData.reportMeta.report_block_reason) writePara(`报告限制说明：${reportData.reportMeta.report_block_reason}`, { size: 11, indent: 22, after: 0.25 })
   writeSectionTitle('（二）检查依据')
@@ -1104,6 +1169,11 @@ const docService = {
       if (pdfPath) return pdfPath
     }
     return writePdfReport({ prompt, result, imagePaths: toImageList(imagePath), enterprise: options.enterprise, compilerUnit: options.compilerUnit, auditorName: options.auditorName, reportMeta: options.reportMeta })
+  },
+
+  /** 仅用于自动化测试，避免真实生成文档时难以断言报告元信息拼装结果 */
+  __test__: {
+    buildReportData,
   },
 }
 module.exports = docService

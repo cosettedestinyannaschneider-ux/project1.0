@@ -5,6 +5,8 @@ const aiService = require('./aiService')
 const { hazardRuleService, HAZARD_LEVELS } = require('./hazardRuleService')
 
 const INSUFFICIENT_LEVELS = new Set(['疑似隐患', '疑似重大隐患', '需人工复核'])
+const EVIDENCE_MODES = new Set(['image_only', 'image_plus_context', 'image_plus_record', 'image_plus_measurement', 'manual_review'])
+const CLAUSE_TYPES = new Set(['现场直接义务', '管理要求', '产品技术要求', '定义说明', '处罚补充'])
 const DRAFT_REVIEW_STATUSES = new Set(['pending', 'approved', 'rejected'])
 
 /** 创建规则草稿业务异常，供路由层统一转换错误码 */
@@ -40,7 +42,7 @@ const normalizeClauseIds = (value) => {
   }
   const items = Array.isArray(raw) ? raw : [raw]
   return Array.from(new Set(
-    items.map((item) => Number(item || 0)).filter((item) => item > 0)
+    items.map((item) => Number((item && typeof item === 'object') ? (item.clause_id || item.id || 0) : (item || 0))).filter((item) => item > 0)
   ))
 }
 
@@ -110,8 +112,32 @@ const normalizeDraftPayload = async (payload = {}, { partial = false, selectedCl
     if (!HAZARD_LEVELS.has(normalized.hazard_level)) throw draftError('隐患等级无效')
   }
 
+  if (!partial || Object.prototype.hasOwnProperty.call(payload, 'hazard_object') || Object.prototype.hasOwnProperty.call(payload, 'hazardObject')) {
+    normalized.hazard_object = normalizeOptionalText(payload.hazard_object || payload.hazardObject, 100)
+  }
+
+  if (!partial || Object.prototype.hasOwnProperty.call(payload, 'abnormal_state') || Object.prototype.hasOwnProperty.call(payload, 'abnormalState')) {
+    normalized.abnormal_state = normalizeOptionalText(payload.abnormal_state || payload.abnormalState, 100)
+  }
+
+  if (!partial || Object.prototype.hasOwnProperty.call(payload, 'scene_scope') || Object.prototype.hasOwnProperty.call(payload, 'sceneScope')) {
+    normalized.scene_scope = normalizeOptionalText(payload.scene_scope || payload.sceneScope, 300)
+  }
+
   if (!partial || Object.prototype.hasOwnProperty.call(payload, 'visible_fact_keywords')) {
     normalized.visible_fact_keywords = normalizeOptionalText(payload.visible_fact_keywords, 500)
+  }
+
+  if (!partial || Object.prototype.hasOwnProperty.call(payload, 'required_keywords') || Object.prototype.hasOwnProperty.call(payload, 'requiredKeywords')) {
+    normalized.required_keywords = normalizeOptionalText(payload.required_keywords || payload.requiredKeywords, 500)
+  }
+
+  if (!partial || Object.prototype.hasOwnProperty.call(payload, 'optional_keywords') || Object.prototype.hasOwnProperty.call(payload, 'optionalKeywords')) {
+    normalized.optional_keywords = normalizeOptionalText(payload.optional_keywords || payload.optionalKeywords, 500)
+  }
+
+  if (!partial || Object.prototype.hasOwnProperty.call(payload, 'excluded_keywords') || Object.prototype.hasOwnProperty.call(payload, 'excludedKeywords')) {
+    normalized.excluded_keywords = normalizeOptionalText(payload.excluded_keywords || payload.excludedKeywords, 500)
   }
 
   if (!partial || Object.prototype.hasOwnProperty.call(payload, 'trigger_condition')) {
@@ -126,6 +152,24 @@ const normalizeDraftPayload = async (payload = {}, { partial = false, selectedCl
 
   if (!partial || Object.prototype.hasOwnProperty.call(payload, 'image_evidence_supported')) {
     normalized.image_evidence_supported = normalizeBoolean(payload.image_evidence_supported)
+  }
+
+  if (!partial || Object.prototype.hasOwnProperty.call(payload, 'evidence_mode')) {
+    const requestedMode = String(payload.evidence_mode || '').trim()
+    normalized.evidence_mode = requestedMode || (normalized.image_evidence_supported ? 'image_only' : 'manual_review')
+    if (!EVIDENCE_MODES.has(normalized.evidence_mode)) throw draftError('证据模式无效')
+    normalized.image_evidence_supported = normalized.evidence_mode === 'image_only'
+  }
+  if (partial && Object.prototype.hasOwnProperty.call(payload, 'image_evidence_supported') && !Object.prototype.hasOwnProperty.call(payload, 'evidence_mode')) {
+    normalized.evidence_mode = normalized.image_evidence_supported ? 'image_only' : 'manual_review'
+  }
+
+  if (!partial || Object.prototype.hasOwnProperty.call(payload, 'required_context')) normalized.required_context = normalizeOptionalText(payload.required_context, 500)
+  if (!partial || Object.prototype.hasOwnProperty.call(payload, 'measurement_required')) normalized.measurement_required = normalizeBoolean(payload.measurement_required)
+  if (!partial || Object.prototype.hasOwnProperty.call(payload, 'record_required')) normalized.record_required = normalizeBoolean(payload.record_required)
+  if (!partial || Object.prototype.hasOwnProperty.call(payload, 'clause_type')) {
+    normalized.clause_type = String(payload.clause_type || '现场直接义务').trim()
+    if (!CLAUSE_TYPES.has(normalized.clause_type)) throw draftError('条款类型无效')
   }
 
   if (!partial || Object.prototype.hasOwnProperty.call(payload, 'insufficient_evidence_level')) {
@@ -144,6 +188,12 @@ const normalizeDraftPayload = async (payload = {}, { partial = false, selectedCl
       : normalizeClauseIds(payload.clause_ids ?? payload.clauseIds)
     await ensureVerifiedClauses(clauseIds)
     normalized.clause_ids_json = JSON.stringify(clauseIds)
+  }
+
+  if (!partial) {
+    if (normalized.evidence_mode === 'image_only' && normalized.clause_type !== '现场直接义务') throw draftError('只有现场直接义务条款可以配置为图片独立判断')
+    if (normalized.evidence_mode === 'image_only' && (normalized.measurement_required || normalized.record_required)) throw draftError('需要量测或台账的规则不能配置为图片独立判断')
+    if (normalized.evidence_mode === 'image_plus_context' && !normalized.required_context) throw draftError('上下文证据模式必须填写所需上下文')
   }
 
   return normalized
@@ -191,10 +241,21 @@ const buildOfficialRulePayload = (draft = {}) => ({
   name: draft.name,
   category_id: draft.category_id,
   hazard_level: draft.hazard_level,
+  hazard_object: draft.hazard_object,
+  abnormal_state: draft.abnormal_state,
+  scene_scope: draft.scene_scope,
   visible_fact_keywords: draft.visible_fact_keywords,
+  required_keywords: draft.required_keywords,
+  optional_keywords: draft.optional_keywords,
+  excluded_keywords: draft.excluded_keywords,
   trigger_condition: draft.trigger_condition,
   required_evidence: draft.required_evidence,
   image_evidence_supported: draft.image_evidence_supported,
+  evidence_mode: draft.evidence_mode || (draft.image_evidence_supported ? 'image_only' : 'manual_review'),
+  required_context: draft.required_context || null,
+  measurement_required: !!draft.measurement_required,
+  record_required: !!draft.record_required,
+  clause_type: draft.clause_type || '现场直接义务',
   insufficient_evidence_level: draft.insufficient_evidence_level,
   rectification_template: draft.rectification_template,
   is_active: false,

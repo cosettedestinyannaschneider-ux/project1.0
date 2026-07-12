@@ -1,5 +1,21 @@
 # 智检系统 API 接口文档
 
+## 当前规则草稿与隐患规则字段补充（2026-07-11）
+
+规则草稿和正式规则接口均支持以下结构化字段，用于把法规条文转成可复用的图片判定条件：
+
+| 字段 | 说明 |
+|---|---|
+| `hazard_object` | 隐患对象，如灭火器、安全出口、作业人员安全帽 |
+| `abnormal_state` | 异常状态，如堵塞、缺失、未佩戴、压力异常 |
+| `scene_scope` | 适用场景关键词，场景不符时不进入高可信命中 |
+| `required_keywords` | 必备事实关键词，全部命中才可作为结构化高可信候选 |
+| `optional_keywords` | 可选增强关键词，用于排序和相关性提升 |
+| `excluded_keywords` | 排除关键词，命中后阻断该规则 |
+| `clause_refs[].basis_type` | 条文依据类型：`primary`、`supporting`、`major_judgement` |
+| `clause_refs[].note` | 依据说明或绑定理由 |
+
+高可信分析只使用图片可见事实触发正式规则，不允许只靠 AI 建议关键词触发；正式规则必须关联已校验且现行有效条文。AI 生成规则只进入草稿池，审核通过后的正式规则默认不启用，需要管理员二次确认。
 基础路径：`http://localhost:3000`
 
 ## 统一返回格式
@@ -155,7 +171,7 @@
 - **请求头**: `Authorization: Bearer <access_token>`
 - **权限**: `analysis:run`
 - **参数**: `prompt` (String), `session_id` (String, 可选), `model_id` (Number, 可选), `file` (File, 可选)
-- **返回**: `{ code: 0, result, wordPath, pdfPath, sessionId, id, knowledge_refs, report_allowed, report_block_reason, confidence_level, analysis_basis_type, fallback_used, basis_notice }`
+- **返回**: `{ code: 0, result, wordPath, pdfPath, sessionId, id, knowledge_refs, report_allowed, report_block_reason, confidence_level, analysis_basis_type, fallback_used, basis_notice, source_trace }`
 
 > 业务范围：纯文本请求会进行安全生产业务范围保底判断。与安全检查、隐患分析、整改建议、法规标准、企业安全管理或报告生成无关的问题会返回业务范围提示，不生成 Word/PDF 报告。
 >
@@ -169,7 +185,7 @@
 - **请求头**: `Authorization: Bearer <access_token>`
 - **权限**: `analysis:run`
 - **参数**: `prompt` (String, 可选), `session_id` (String, 可选), `image_ids` (Number[]), `enterprise_id` (Number, 可选), `model_id` (Number, 可选)
-- **返回**: `{ code: 0, result, wordPath, pdfPath, sessionId, id, knowledge_refs, report_allowed, report_block_reason, confidence_level, analysis_basis_type, fallback_used, basis_notice }`
+- **返回**: `{ code: 0, result, wordPath, pdfPath, sessionId, id, knowledge_refs, report_allowed, report_block_reason, confidence_level, analysis_basis_type, fallback_used, basis_notice, source_trace }`
 
 > 图片顺序：后端按 `image_ids` 的传入顺序读取图片，并要求 AI 结果中的 `image_id` 与该顺序一致，避免报告中的“图片 1/2/3”与用户选择顺序错位。
 >
@@ -522,7 +538,7 @@ Authorization: Bearer <access_token>
 - `hazard_level`：由后端规则和证据充分性决定，可能为 `非业务图片`、`需人工复核`、`一般隐患`、`疑似重大隐患`、`重大隐患`。
 - `evidence_sufficiency`：`sufficient`、`partial`、`insufficient`、`not_applicable`。
 - `review_required`：是否需要人工确认。
-- `report_allowed`：是否允许生成正式 Word/PDF 报告；非业务图片、未命中启用规则、证据不足时为 `false`。
+- `report_allowed`：是否允许生成 Word/PDF 报告草稿；安全生产业务图片的高、中、低可信结果均允许，非业务图片为 `false`。
 - `report_block_reason`：不生成正式报告的原因。
 
 约束：
@@ -1100,7 +1116,7 @@ AI 规则草稿约束：
 - **URL**: `POST /api/inspection-tasks/archive`
 - **权限**: 登录用户，需 `image:manage`
 - **参数**: `inspection_task_id` 或 `id`
-- **说明**: 仅将任务状态改为归档，用于筛选和回查，不再阻断图片上传、AI 分析或报告查看。
+- **说明**: 将任务状态改为归档。归档任务只允许回查历史图片、分析和报告；上传图片、AI 分析和继续对话会被后端拒绝，恢复后方可继续检查。
 
 ### 21.7 恢复检查任务
 - **URL**: `POST /api/inspection-tasks/restore`
@@ -1113,6 +1129,45 @@ AI 规则草稿约束：
 - `GET /api/hazard/images/list` 支持 `inspection_task_id` 查询参数。
 - `POST /api/hazard/analyze` 新增必填 `inspection_task_id`。
 - 后端会校验所选图片必须属于同一个检查任务和同一个客户企业，避免跨企业、跨任务混选。
+## 22. 检查员工作台交互约定
+
+- 检查员端不新增接口，继续复用企业分配、检查任务、任务图片、任务会话和报告接口。
+- 切换企业或任务时，前端必须清空当前图片选择和临时会话，再按 `inspection_task_id` 重新加载历史记录。
+- 归档任务为只读状态：可回查历史图片、分析和报告，不允许继续上传、分析或生成新报告；恢复后可继续操作。
+- 多图分析结果按图片逐项展示，报告生成时沿用图片选择顺序，并保存图片、规则、条文和可信度快照。
+- 正式报告生成后提供 Word、PDF 两个独立下载入口，不再保留可能造成报告内容分叉的二次编辑入口。
 
 
+### 分级可信结果与来源追踪（2026-07-12）
 
+- 'confidence_level' 表示结论依据来源的权威程度，不表示风险严重程度。
+- 'source_trace.conclusion_source'：正式规则、本地条文参考或 AI 可见事实分析。
+- 'source_trace.basis_source'：已校验规则条文、检索到的已校验条文或无本地依据。
+- 'source_trace.suggestion_source'：审核规则整改模板或 AI 补充建议。
+- 每个 'items[]' 可返回 'risk_analysis'、'possible_consequences'、'report_draft'、'rule_match_diagnostics'、'matching_explanation' 和来源字段。
+- 中、低可信结果必须给出完整分析和整改建议；人工复核提示位于结论末尾，不能替代分析正文。
+
+### 强制标准补充导入命令（2026-07-13）
+
+- 条文 CSV 校验：`npm --prefix project/backend run validate:legal-clauses -- <CSV绝对路径>`。
+- 条文导入：`npm --prefix project/backend run import:legal-clauses -- <CSV绝对路径>`。
+- GB 25201 / GB 39800.1 规则导入：`npm --prefix project/backend run import:fire-ppe-rules`。
+- 国家标准状态“现行”和法律法规状态“现行有效”均视为当前有效；未知状态在导入前校验阶段直接拒绝。
+- 消防台账、检测周期、PPE 适配和使用前检查规则默认停用，并标记为图片不可独立判断。
+## 规则证据与 OCR 审核接口（2026-07-13）
+
+规则创建、更新和草稿审核返回 `evidence_mode`、`required_context`、`measurement_required`、`record_required`、`clause_type` 及 `clause_refs`。`clause_refs.basis_type` 为 `primary` 或 `supporting`，前端可区分主依据和补充依据。
+
+- `POST /api/admin/knowledge/ocr/upload`：管理员上传扫描 PDF，返回文档 ID、页数、条款草稿数和低质量页面数；OCR 结果只进入草稿池。
+- `POST /api/admin/knowledge/drafts/list`：查询条款草稿，返回原页码、OCR 置信度、质量标记、条款类型和人工核验状态。
+- `POST /api/admin/knowledge/drafts/update`：修改条款号、内容、关键词、条款类型、原页码和审核备注。
+- `GET /api/admin/knowledge/drafts/:id/source-page`：管理员鉴权后返回 OCR 草稿对应的 PDF 原页 PNG。
+- `POST /api/admin/knowledge/drafts/approve`：OCR 草稿必须携带 `confirm_original_page=true` 才能写入正式条文；通过后状态为 `verified`。
+
+证据模式：`image_only`、`image_plus_context`、`image_plus_record`、`image_plus_measurement`、`manual_review`。只有图片可独立判断、现场直接义务、绑定已校验现行主依据的规则允许高可信；其他模式最多中可信或人工复核。
+## 稳定收口补充约定（2026-07-13）
+
+- `POST /api/inspection-tasks/start` 生成的 `task_no` 使用请求中的 `inspection_date`；未提供日期时按 `BUSINESS_TIME_ZONE`（默认 `Asia/Shanghai`）取当天。
+- `POST /api/hazard/analyze` 的检查员补充描述会参与本地条文关键词检索。长中文描述先经过可维护领域同义词映射，避免整句超过长度限制后丢失关键词。
+- `ai_fallback` 结果不得返回正式重大隐患结论；客户端也不得把历史候选规则或法条显示为正式命中。
+- 非管理员账号的企业只读访问由 `enterprise_inspector_assignments` 控制，不使用 `enterprise:manage` 功能权限。

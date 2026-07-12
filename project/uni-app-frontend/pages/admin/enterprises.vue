@@ -563,20 +563,34 @@ const submitEnterpriseUpdate = async () => {
 
 const archiveEnterprise = async (item) => {
   if (!item?.id) return
-  try {
-    await postAdmin('/api/admin/enterprises/delete', { id: item.id })
-    await fetchEnterpriseQuery()
-    uni.showToast({ title: '企业已归档', icon: 'success' })
-  } catch (error) { showRequestError(error) }
+  uni.showModal({
+    title: '归档企业',
+    content: '归档后该企业将从检查员可选企业中隐藏，历史任务和报告仍会保留。确认继续归档吗？',
+    success: async (modalRes) => {
+      if (!modalRes.confirm) return
+      try {
+        await postAdmin('/api/admin/enterprises/delete', { id: item.id })
+        await fetchEnterpriseQuery()
+        uni.showToast({ title: '企业已归档', icon: 'success' })
+      } catch (error) { showRequestError(error) }
+    },
+  })
 }
 
 const restoreEnterprise = async (item) => {
   if (!item?.id) return
-  try {
-    await postAdmin('/api/admin/enterprises/restore', { id: item.id })
-    await fetchEnterpriseQuery()
-    uni.showToast({ title: '企业已恢复', icon: 'success' })
-  } catch (error) { showRequestError(error) }
+  uni.showModal({
+    title: '恢复企业',
+    content: '恢复后该企业会重新进入可分配和可检查范围。确认继续恢复吗？',
+    success: async (modalRes) => {
+      if (!modalRes.confirm) return
+      try {
+        await postAdmin('/api/admin/enterprises/restore', { id: item.id })
+        await fetchEnterpriseQuery()
+        uni.showToast({ title: '企业已恢复', icon: 'success' })
+      } catch (error) { showRequestError(error) }
+    },
+  })
 }
 
 const fetchInspectors = async () => {
@@ -750,6 +764,3 @@ const downloadReport = async (report, format) => {
 .confidence-tag-medium { background: #fff7e8; color: #b7791f; }
 .confidence-tag-low { background: #fff1f0; color: #c2410c; }
 .confidence-tag-non_business { background: #f3f4f6; color: #4b5563; }
-
-
-

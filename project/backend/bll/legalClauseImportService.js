@@ -35,7 +35,8 @@ const REQUIRED_HEADERS = [
 ]
 
 const DOCUMENT_TYPE_VALUES = new Set(['法律', '行政法规', '部门规章', '规范性文件', '国家标准', '行业标准', '地方标准', '团体标准', '其他'])
-const CURRENT_STATUS_VALUES = new Set(['现行有效', '已废止', '已修订', '征求意见', '未知'])
+// 法律法规使用现行有效，国家标准公开平台使用现行，两者均表示当前有效。
+const CURRENT_STATUS_VALUES = new Set(['现行', '现行有效', '已废止', '已修订', '征求意见', '未知'])
 
 /** 创建法规导入异常，便于路由层返回明确错误 */
 const importError = (message) => {
@@ -300,6 +301,7 @@ const importCsvFile = async (filePath) => {
 }
 
 module.exports = {
+  CURRENT_STATUS_VALUES,
   REQUIRED_HEADERS,
   LEGAL_CLAUSE_IMPORT_HEADER_ALIASES,
   stringifyCsv,

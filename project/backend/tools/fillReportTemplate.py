@@ -5,7 +5,7 @@ import sys
 
 from docx import Document
 from docx.enum.table import WD_TABLE_ALIGNMENT, WD_CELL_VERTICAL_ALIGNMENT
-from docx.enum.text import WD_ALIGN_PARAGRAPH
+from docx.enum.text import WD_ALIGN_PARAGRAPH, WD_BREAK
 from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 from docx.shared import Cm, Inches, Pt
@@ -210,11 +210,17 @@ def set_cell_text(cell, value, bold=False, align=None, font_size=10.5):
 
 
 def replace_runs(paragraph, replacements):
-    for run in paragraph.runs:
-        value = run.text
-        for old, new in replacements.items():
-            value = value.replace(old, new)
-        run.text = value
+    if not paragraph.runs:
+        return
+    original = "".join(run.text for run in paragraph.runs)
+    value = original
+    for old, new in replacements.items():
+        value = value.replace(old, new)
+    if value == original:
+        return
+    paragraph.runs[0].text = value
+    for run in paragraph.runs[1:]:
+        run.text = ""
 
 
 def replace_all(document, replacements):
@@ -231,9 +237,10 @@ def fill_cover_table(document, payload):
     if not document.tables:
         return
     enterprise = payload.get("enterprise", {})
+    report_meta = payload.get("reportMeta") or {}
     values = {
-        LABELS["compiler_unit"]: payload.get("compilerUnit") or "XXXX\u5b89\u5168\u6280\u672f\u54a8\u8be2\u6709\u9650\u516c\u53f8",
-        LABELS["compiler"]: enterprise.get("inspector_name") or payload.get("auditorName") or "",
+        LABELS["compiler_unit"]: payload.get("compilerUnit") or "\u5b89\u5168\u751f\u4ea7\u793e\u4f1a\u5316\u670d\u52a1\u673a\u6784",
+        LABELS["compiler"]: report_meta.get("inspector_name") or enterprise.get("inspector_name") or payload.get("auditorName") or "",
         LABELS["auditor"]: payload.get("auditorName") or "",
         LABELS["date"]: payload.get("inspectionDate") or "",
         LABELS["phone"]: enterprise.get("phone") or "",
@@ -323,6 +330,64 @@ def find_paragraph_index_after(document, keyword, after_index):
     return -1
 
 
+def build_overview_lines(payload):
+    enterprise = payload.get("enterprise", {})
+    report_meta = payload.get("reportMeta") or {}
+    prompt = clean(payload.get("prompt"))
+    enterprise_name = clean(enterprise.get("name")) or LABELS["placeholder_company"]
+    project_name = clean(enterprise.get("project_name") or enterprise.get("region")) or LABELS["placeholder_project"]
+    inspection_date = clean(report_meta.get("inspection_date") or payload.get("inspectionDate"))
+    confidence_label = clean(report_meta.get("confidence_label"))
+    basis_label = clean(report_meta.get("analysis_basis_label"))
+    review_status_label = clean(report_meta.get("review_status_label"))
+
+    lines = [
+        "现场工作场所及安全办公区域检查。",
+        f"此次检查覆盖了{project_name}所有场所。",
+        f"排查说明：{prompt or '\u65e0'}",
+        f"被检查企业：{enterprise_name}",
+        f"所属行业：{clean(enterprise.get('industry')) or '\u5f85\u8865\u5145'}",
+        f"检查任务编号：{clean(report_meta.get('task_no')) or '\u5f85\u8865\u5145'}",
+        f"检查员：{clean(report_meta.get('inspector_name') or enterprise.get('inspector_name')) or '\u5f85\u8865\u5145'}",
+        f"检查日期：{inspection_date or '\u5f85\u8865\u5145'}",
+        f"检查地点：{clean(report_meta.get('task_location') or enterprise.get('region') or enterprise.get('address')) or '\u5f85\u8865\u5145'}",
+        f"检查要求：{clean(report_meta.get('task_requirement')) or prompt or '\u5f85\u8865\u5145'}",
+        f"可信度等级：{confidence_label or '\u5f85\u590d\u6838'}",
+        f"依据来源类型：{basis_label or '\u5f85\u4eba\u5de5\u590d\u6838'}",
+        f"人工复核状态：{review_status_label or '\u5f85\u786e\u8ba4'}",
+    ]
+
+    optional_lines = [
+        ("依据说明", clean(report_meta.get("basis_notice"))),
+        ("命中规则摘要", clean(report_meta.get("matched_rule_summary"))),
+        ("关联条文摘要", clean(report_meta.get("legal_ref_summary"))),
+        ("复核意见", clean(report_meta.get("review_comment"))),
+    ]
+    for label, value in optional_lines:
+        if value:
+            lines.append(f"{label}：{value}")
+
+    if report_meta.get("report_allowed") is False and clean(report_meta.get("report_block_reason")):
+        lines.append(f"报告限制说明：{clean(report_meta.get('report_block_reason'))}")
+
+    return lines
+
+
+def replace_inspection_overview_section(document, payload):
+    start = find_last_paragraph_index(document, "\u9690\u60a3\u6392\u67e5\u5f62\u5f0f")
+    end = find_paragraph_index_after(document, "\u68c0\u67e5\u4f9d\u636e", start)
+    if start < 0 or end < 0 or end <= start:
+        return
+
+    anchor = document.paragraphs[start]
+    template_paragraph = next((p for p in document.paragraphs[start + 1:end] if clean(p.text)), anchor)
+    for paragraph in list(document.paragraphs[start + 1:end]):
+        remove_paragraph(paragraph)
+
+    for line in build_overview_lines(payload):
+        anchor = insert_paragraph_after(anchor, line, template_paragraph=template_paragraph)
+
+
 def replace_reference_section(document, standards):
     start = find_last_paragraph_index(document, "\u68c0\u67e5\u4f9d\u636e")
     end = find_paragraph_index_after(document, "\uff08\u4e09\uff09\u73b0\u573a\u95ee\u9898\u9690\u60a3\u53ca\u6574\u6539\u5efa\u8bae\u63aa\u65bd\u6e05\u5355", start)
@@ -370,6 +435,44 @@ def replace_opinion_section(document, payload):
         insert_paragraph_after(anchor, general, first_line_indent_cm=0.74)
 
 
+def replace_toc_section(document):
+    """将容易在转换 PDF 时失效的 Word 域目录替换为稳定静态目录。"""
+    start = -1
+    for index, paragraph in enumerate(document.paragraphs):
+        if clean(paragraph.text).replace(" ", "") == "\u76ee\u5f55":
+            start = index
+            break
+    if start < 0:
+        return
+
+    end = -1
+    for index in range(start + 1, len(document.paragraphs)):
+        text = clean(document.paragraphs[index].text).replace(" ", "")
+        if text == "\u4e00\u3001\u9690\u60a3\u6392\u67e5":
+            end = index
+            break
+    if end < 0:
+        return
+
+    anchor = document.paragraphs[start]
+    template_paragraph = next((p for p in document.paragraphs[start + 1:end] if clean(p.text)), anchor)
+    for paragraph in list(document.paragraphs[start + 1:end]):
+        remove_paragraph(paragraph)
+
+    lines = [
+        "\u4e00\u3001\u9690\u60a3\u6392\u67e5",
+        "\uff08\u4e00\uff09\u9690\u60a3\u6392\u67e5\u5f62\u5f0f",
+        "\uff08\u4e8c\uff09\u68c0\u67e5\u4f9d\u636e",
+        "\uff08\u4e09\uff09\u73b0\u573a\u95ee\u9898\u9690\u60a3\u53ca\u6574\u6539\u5efa\u8bae\u63aa\u65bd\u6e05\u5355",
+        "\u4e8c\u3001\u9690\u60a3\u6392\u67e5\u7efc\u5408\u610f\u89c1",
+        "\uff08\u4e00\uff09\u5b89\u5168\u7ba1\u7406\u6539\u8fdb\u65b9\u5411\u53ca\u5efa\u8bae",
+        "\uff08\u4e8c\uff09\u7efc\u5408\u5efa\u8bae",
+    ]
+    for line in lines:
+        anchor = insert_paragraph_after(anchor, line, template_paragraph=template_paragraph)
+    anchor.add_run().add_break(WD_BREAK.PAGE)
+
+
 def main():
     if len(sys.argv) != 4:
         print("usage: fillReportTemplate.py <template.docx> <output.docx> <payload.json>", file=sys.stderr)
@@ -392,6 +495,7 @@ def main():
     })
 
     fill_cover_table(document, payload)
+    replace_toc_section(document)
     replace_reference_section(document, payload.get("referenceStandards") or [])
     build_clean_hazard_table(document, payload)
     replace_opinion_section(document, payload)

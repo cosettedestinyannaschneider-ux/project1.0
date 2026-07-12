@@ -1,14 +1,14 @@
-﻿const db = require('./db')
+const db = require('./db')
 
 const DRAFT_INSERT_SQL = `
   INSERT INTO knowledge_clause_drafts
     (
       knowledge_id, category_id, source_title, source_code, source_url,
       issuing_authority, document_type, publish_date, effective_date,
-      current_status, clause_no, content, keywords, extraction_method,
+      current_status, clause_no, content, keywords, clause_type, source_page_no, ocr_confidence, quality_flags, manual_review_required, extraction_method,
       confidence_level, review_status, review_note, sort, status
     )
-  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 `
 
 /** 将抽取草稿对象整理为 SQL 参数 */
@@ -26,6 +26,11 @@ const buildDraftParams = (knowledgeId, draft = {}) => [
   draft.clause_no || null,
   draft.content || '',
   draft.keywords || null,
+  draft.clause_type || '现场直接义务',
+  draft.source_page_no || null,
+  draft.ocr_confidence === null || draft.ocr_confidence === undefined ? null : Number(draft.ocr_confidence),
+  draft.quality_flags || null,
+  draft.manual_review_required !== false ? 1 : 0,
   draft.extraction_method || 'auto',
   draft.confidence_level || 'medium',
   draft.review_status || 'pending',
@@ -47,6 +52,11 @@ const ALLOWED_UPDATE_COLUMNS = new Set([
   'clause_no',
   'content',
   'keywords',
+  'clause_type',
+  'source_page_no',
+  'ocr_confidence',
+  'quality_flags',
+  'manual_review_required',
   'extraction_method',
   'confidence_level',
   'review_status',

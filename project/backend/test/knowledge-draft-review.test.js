@@ -122,3 +122,41 @@ test('已审核草稿不能再次通过', async () => {
     restorePatches()
   }
 })
+test('OCR 低质量草稿未确认原页时不能通过，确认后保留原页证据字段', async () => {
+  let createdClause = null
+  const draft = createDraft({
+    extraction_method: 'ocr',
+    source_page_no: 12,
+    ocr_confidence: 0.71,
+    quality_flags: 'low_confidence,numeric_content',
+    manual_review_required: true,
+    clause_type: '产品技术要求',
+  })
+
+  patch(knowledgeClauseDraftDal, 'findById', async () => draft)
+  try {
+    await assert.rejects(
+      () => knowledgeService.approveDraft({ id: draft.id }, 1),
+      /必须查看原页并确认文本一致/
+    )
+  } finally {
+    restorePatches()
+  }
+
+  patch(knowledgeClauseDraftDal, 'findById', async () => draft)
+  patch(knowledgeClauseDal, 'findDuplicate', async () => null)
+  patch(knowledgeClauseDal, 'create', async (knowledgeId, clause) => {
+    createdClause = { knowledgeId, clause }
+    return 22
+  })
+  patch(knowledgeClauseDraftDal, 'updateById', async () => {})
+  try {
+    await knowledgeService.approveDraft({ id: draft.id, confirm_original_page: true }, 1)
+    assert.equal(createdClause.clause.source_page_no, 12)
+    assert.equal(createdClause.clause.ocr_confidence, 0.71)
+    assert.equal(createdClause.clause.manual_review_required, true)
+    assert.equal(createdClause.clause.clause_type, '产品技术要求')
+  } finally {
+    restorePatches()
+  }
+})

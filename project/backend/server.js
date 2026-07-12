@@ -396,6 +396,8 @@ const generateFormalReportForRecord = async (record, resultOverride = null) => {
   const result = resultOverride || record.result || ''
   const reportImages = await resolveReportImagePaths(record.id)
   const task = record.inspection_task_id ? await inspectionTaskDal.findById(record.inspection_task_id) : null
+  const knowledgeRefs = await inspectionReportKnowledgeRefDal.findByReportId(record.id)
+  const ruleRefs = await inspectionReportRuleRefDal.findByReportId(record.id)
   const reportMeta = {
     confidence_level: record.confidence_level,
     analysis_basis_type: record.analysis_basis_type,
@@ -407,7 +409,11 @@ const generateFormalReportForRecord = async (record, resultOverride = null) => {
     report_block_reason: record.report_block_reason,
     task_no: task?.task_no || '',
     task_inspection_date: task?.inspection_date || '',
+    task_location: task?.location || '',
+    task_requirement: task?.requirement || '',
     inspector_name: task?.inspector_name || '',
+    knowledge_refs: knowledgeRefs,
+    rule_refs: ruleRefs,
   }
   let wordPath = null
   let pdfPath = null
@@ -1305,6 +1311,23 @@ app.post('/api/admin/knowledge/add', adminAuth, useKnowledgeUpload('file'), asyn
   }
 })
 
+app.post('/api/admin/knowledge/ocr/upload', adminAuth, useKnowledgeUpload('file'), async (req, res) => {
+  try {
+    if (!req.file) return res.fail(ErrorCode.FILE_REQUIRED, '请上传扫描 PDF 文件')
+    const created = await knowledgeService.create(req.body, req.file)
+    const ocrResult = await knowledgeService.refreshWithOcr(created.id)
+    await logDal.logAction(getAuthUserId(req), C.ACTION_ADMIN_ADD_KNOWLEDGE, {
+      id: Number(created.id),
+      title: created.title,
+      extraction_method: 'ocr',
+      draft_count: ocrResult.draft_count,
+      page_count: ocrResult.page_count,
+    }, req.ip)
+    res.success({ ...created, ...ocrResult }, 'OCR 草稿已生成，请逐条核对原页')
+  } catch (err) {
+    res.fail(err?.isOcrError ? ErrorCode.INTERNAL_ERROR : resolveKnowledgeErrorCode(err), err.message)
+  }
+})
 app.post('/api/admin/knowledge/delete', adminAuth, async (req, res) => {
   try {
     const archived = await knowledgeService.archive(req.body.id)
@@ -1371,6 +1394,14 @@ app.post('/api/admin/knowledge/drafts/list', adminAuth, async (req, res) => {
   }
 })
 
+app.get('/api/admin/knowledge/drafts/:id/source-page', adminAuth, async (req, res) => {
+  try {
+    const previewPath = await knowledgeService.renderDraftSourcePage(req.params.id)
+    res.type('png').sendFile(previewPath)
+  } catch (err) {
+    res.status(err?.isOcrError ? 500 : 400).json({ code: err?.isOcrError ? ErrorCode.INTERNAL_ERROR : ErrorCode.PARAM_INVALID, message: err.message })
+  }
+})
 app.post('/api/admin/knowledge/drafts/update', adminAuth, async (req, res) => {
   try {
     const updated = await knowledgeService.updateDraft(req.body || {})

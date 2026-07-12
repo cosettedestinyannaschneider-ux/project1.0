@@ -195,7 +195,7 @@ docker compose up -d --build
 - 版本发布节奏
 - 回归清单与里程碑
 
-详细拆分见 [project/PHASE_B_ROADMAP.md](./project/PHASE_B_ROADMAP.md)。
+详细技术链路见 [project/PROJECT_MANUAL.md](./project/PROJECT_MANUAL.md)。
 
 ## 10. Branch Protection 建议
 

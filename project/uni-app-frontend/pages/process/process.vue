@@ -1,101 +1,84 @@
 <template>
   <view class="app-container">
-    <!-- 侧边栏：PC端显示，移动端可切换 -->
-    <view class="sidebar" :class="{ 'sidebar-active': showSidebar }">
-      <view class="sidebar-brand">
-        <view class="sidebar-logo">智检</view>
-        <view class="sidebar-brand-copy">
-          <text class="sidebar-title">智检系统</text>
-          <text class="sidebar-subtitle">安全检查助手</text>
-        </view>
-      </view>
-      <view v-if="user.role !== 'admin'" class="new-chat-btn" @click="refreshInspectorWorkspace">
-        <text class="icon">+</text>
-        <text>刷新企业任务</text>
-      </view>
-      <view v-else class="new-chat-btn" @click="startNewChat">
-        <text class="icon">+</text>
-        <text>开启新对话</text>
-      </view>
+    <view v-if="showSidebar && user.role !== 'admin'" class="mobile-sidebar-backdrop" @click="showSidebar = false"></view>
+    <InspectorSidebar
+      v-if="user.role !== 'admin'"
+      v-model:keyword="clientEnterpriseKeyword"
+      :enterprises="clientEnterpriseList"
+      :tasks="visibleInspectionTasks"
+      :current-enterprise-id="currentEnterpriseId"
+      :current-task="currentInspectionTask"
+      :show-archived="showArchivedTasks"
+      :loading="clientEnterpriseLoading || taskListLoading"
+      :user="user"
+      :user-initial="userInitial"
+      :collapsed="sidebarCollapsed"
+      :mobile-open="showSidebar"
+      @search="searchClientEnterprises"
+      @refresh="refreshInspectorWorkspace"
+      @select-enterprise="selectClientEnterprise"
+      @create-task="openTaskCreateDialog"
+      @toggle-archived="toggleArchivedTasks"
+      @select-task="selectInspectionTask"
+      @archive-task="toggleTaskArchive"
+      @toggle-collapse="sidebarCollapsed = !sidebarCollapsed"
+      @logout="handleLogout"
+      @close="showSidebar = false"
+    />
 
-      <scroll-view v-if="user.role !== 'admin'" scroll-y class="history-list workspace-tree">
-        <view class="tree-search">
-          <input v-model="clientEnterpriseKeyword" class="tree-search-input" placeholder="搜索已分配企业" @confirm="searchClientEnterprises" />
-          <text class="tree-search-action" @click="searchClientEnterprises">搜索</text>
-        </view>
-        <view v-if="clientEnterpriseList.length === 0" class="tree-empty">暂无可检查企业，请联系管理员分配</view>
-        <view v-for="enterprise in clientEnterpriseList" :key="enterprise.id" class="tree-enterprise">
-          <view
-            class="tree-enterprise-head"
-            :class="{ active: Number(currentEnterpriseId) === Number(enterprise.id) }"
-            @click="selectClientEnterprise(enterprise)"
-          >
-            <view class="tree-enterprise-copy">
-              <text class="tree-enterprise-name">{{ enterprise.name }}</text>
-              <text class="tree-enterprise-meta">{{ enterprise.industry || '行业未填' }}</text>
-            </view>
-          </view>
-          <view v-if="Number(currentEnterpriseId) === Number(enterprise.id)" class="tree-task-area">
-            <view class="tree-task-toolbar">
-              <text class="tree-task-create" @click="startInspectionTask">+ 新建任务</text>
-              <text class="tree-task-toggle" @click="showArchivedTasks = !showArchivedTasks">{{ showArchivedTasks ? '隐藏归档' : '显示归档' }}</text>
-            </view>
-            <view v-if="visibleInspectionTasks.length === 0" class="tree-task-empty">该企业暂无任务</view>
-            <view
-              v-for="task in visibleInspectionTasks"
-              :key="task.id"
-              class="tree-task-item"
-              :class="{ active: currentInspectionTask && Number(currentInspectionTask.id) === Number(task.id), archived: task.status === 'archived' }"
-              @click="selectInspectionTask(task)"
-            >
-              <view class="tree-task-copy">
-                <text class="tree-task-title">{{ task.task_no || '未编号任务' }}</text>
-                <text class="tree-task-meta">{{ task.inspection_date || '未填日期' }} · 图片 {{ task.image_count || 0 }} · 报告 {{ task.report_count || 0 }}</text>
-              </view>
-              <text class="tree-task-archive" @click.stop="toggleTaskArchive(task)">{{ task.status === 'archived' ? '恢复' : '归档' }}</text>
-            </view>
-          </view>
+    <view v-else class="admin-session-sidebar">
+      <view class="admin-session-brand">智检管理</view>
+      <button class="admin-new-chat" @click="startNewChat">新对话</button>
+      <scroll-view scroll-y class="admin-session-list">
+        <view v-for="session in sessionList" :key="session.session_id" class="admin-session-item" @click="loadSession(session.session_id)">
+          <text>{{ session.title }}</text>
+          <text @click.stop="deleteSession(session.session_id)">×</text>
         </view>
       </scroll-view>
-
-      <scroll-view v-else scroll-y class="history-list">
-        <view
-          v-for="session in sessionList"
-          :key="session.session_id"
-          class="history-item"
-          :class="{ 'item-active': currentSessionId === session.session_id }"
-          @click="loadSession(session.session_id)"
-        >
-          <text class="history-title">{{ session.title }}</text>
-          <text class="delete-icon" @click.stop="deleteSession(session.session_id)">x</text>
-        </view>
-      </scroll-view>
-
-      <view class="sidebar-footer">
-        <view class="footer-btns">
-          <view v-if="user.role !== 'admin'" class="footer-btn action-btn" :class="{ disabled: !canUseCurrentTask }" @click="openHazardImageModal">
-            <text>{{ canUseCurrentTask ? '当前任务图片' : (currentInspectionTask ? '任务已归档' : '先选择任务') }}</text>
-          </view>
-        </view>
-        <view class="user-info" @click="toggleUserMenu">
-          <view class="avatar">{{ userInitial }}</view>
-          <view class="user-copy">
-            <text class="username">{{ user.username || '用户' }}</text>
-            <text class="user-role">{{ user.role === 'admin' ? '管理员' : '检查员' }}</text>
-          </view>
-        </view>
-      </view>
     </view>
 
     <!-- 主内容区 -->
     <view class="main-content">
-      <!-- 顶部状态栏 -->
       <view class="header">
-        <view class="menu-toggle" @click="showSidebar = !showSidebar">菜单</view>
-        <text class="header-title">{{ currentSessionTitle || '智检助手' }}</text>
+        <button
+          v-if="user.role !== 'admin'"
+          class="header-icon-button"
+          title="打开企业任务栏"
+          @click="toggleSidebarVisibility"
+        >☰</button>
+        <view class="header-context">
+          <text class="header-eyebrow">{{ user.role === 'admin' ? '管理员对话' : (currentEnterpriseName || '尚未选择企业') }}</text>
+          <view class="header-title-row">
+            <text class="header-title">{{ user.role === 'admin' ? (currentSessionTitle || '智检助手') : (currentInspectionTask?.task_no || '请选择检查任务') }}</text>
+            <text v-if="currentInspectionTask" class="header-status" :class="currentInspectionTask.status">{{ currentInspectionTask.status === 'archived' ? '已归档' : '检查中' }}</text>
+          </view>
+        </view>
         <view class="header-btns">
+          <button v-if="user.role !== 'admin' && currentEnterpriseId" class="header-text-button" @click="openEnterpriseModal">企业信息</button>
+          <button v-if="user.role !== 'admin'" class="header-text-button decision-guide-entry" @click="openDecisionGuide()">判定说明</button>
+          <view v-if="user.role !== 'admin'" class="header-account">
+            <view class="header-account-avatar">{{ userInitial }}</view>
+            <view class="header-account-copy">
+              <text class="header-account-name">{{ user.username || '检查员' }}</text>
+              <text class="header-account-role">检查员</text>
+            </view>
+            <button class="header-account-logout" title="退出登录" @click="handleLogout">退出</button>
+          </view>
           <button class="mini-btn admin-btn" v-if="user.role === 'admin'" @click="goToAdmin">系统管理</button>
-          <button class="mini-btn logout-btn" @click="handleLogout">退出</button>
+          <button v-if="user.role === 'admin'" class="mini-btn logout-btn" @click="handleLogout">退出</button>
+        </view>
+      </view>
+
+      <view v-if="user.role !== 'admin'" class="task-context-strip" :class="{ empty: !currentInspectionTask, archived: currentInspectionTask?.status === 'archived' }">
+        <view class="context-indicator"></view>
+        <view class="context-copy">
+          <text class="context-title">{{ currentEnterpriseName || '先在左侧选择负责企业' }}</text>
+          <text class="context-description">{{ compactTaskSummary }}</text>
+        </view>
+        <view class="context-trust">
+          <text class="trust-dot high"></text><text>规则</text>
+          <text class="trust-dot medium"></text><text>条文</text>
+          <text class="trust-dot low"></text><text>AI 参考</text>
         </view>
       </view>
 
@@ -107,17 +90,9 @@
           scroll-with-animation
         >
           <view v-if="messages.length === 0" class="welcome-guide">
-            <text class="welcome-title">您好，我是智检助手。请上传现场隐患图片或输入描述，我将为您进行安全检查分析。</text>
-            <view class="guide-cards">
-              <view class="guide-card" @click="prompt = '请根据最新的安全生产标准，结合已选隐患照片进行分析'">
-                <text class="guide-card-title">智能隐患排查</text>
-                <text class="guide-card-desc">分析照片和现场描述</text>
-              </view>
-              <view class="guide-card" @click="prompt = '请解释安全生产法中关于企业主体责任的相关规定'">
-                <text class="guide-card-title">查阅安全规范</text>
-                <text class="guide-card-desc">咨询法规条款与依据</text>
-              </view>
-            </view>
+            <text class="welcome-kicker">{{ canUseCurrentTask ? '智能分析工作台' : '检查任务未就绪' }}</text>
+            <text class="welcome-title">{{ canUseCurrentTask ? '上传现场照片，开始本次安全检查' : '请先选择企业与检查任务' }}</text>
+            <text class="welcome-description">{{ canUseCurrentTask ? currentEnterpriseName + ' · ' + currentInspectionTask?.task_no : '图片、分析依据和报告将统一归档到选中的检查任务' }}</text>
           </view>
 
           <view v-for="(msg, index) in messages" :key="index" :id="'msg-' + index" class="message-wrapper">
@@ -177,6 +152,7 @@
                     <text v-if="parseStructuredData(msg.content).scene_reason" class="assessment-reason">{{ parseStructuredData(msg.content).scene_reason }}</text>
                     <text v-if="parseStructuredData(msg.content).basis_notice" class="assessment-notice">{{ parseStructuredData(msg.content).basis_notice }}</text>
                     <text v-if="reportHintText(parseStructuredData(msg.content))" class="assessment-hint">{{ reportHintText(parseStructuredData(msg.content)) }}</text>
+                    <button class="assessment-detail-button" @click="openDecisionGuide(parseStructuredData(msg.content))">查看匹配与依据说明</button>
                     <text v-if="parseStructuredData(msg.content).report_allowed === false" class="assessment-block">{{ parseStructuredData(msg.content).report_block_reason || '当前结果不生成正式报告。' }}</text>
                     <view v-if="parseStructuredData(msg.content).visible_facts.length" class="fact-row">
                       <text v-for="(fact, factIndex) in parseStructuredData(msg.content).visible_facts.slice(0, 6)" :key="factIndex" class="fact-chip">{{ fact }}</text>
@@ -187,7 +163,7 @@
                   </view>
                   <view v-if="!msg.isEditing">
                      <view v-if="parseStructuredData(msg.content).mode === 'single'">
-                       <view class="struct-grid">
+                       <view class="struct-grid single-result-card">
                        <view class="struct-section">
                          <text class="struct-label">隐患描述：</text>
                          <text class="struct-value">{{ parseStructuredData(msg.content).hazard_description }}</text>
@@ -196,38 +172,79 @@
                          <text class="struct-label">排查依据：</text>
                          <text class="struct-value">{{ parseStructuredData(msg.content).basis }}</text>
                        </view>
+                       <view v-if="parseStructuredData(msg.content).risk_analysis" class="struct-section">
+                         <text class="struct-label">风险分析</text>
+                         <text class="struct-value">{{ parseStructuredData(msg.content).risk_analysis }}</text>
+                       </view>
+                       <view v-if="parseStructuredData(msg.content).possible_consequences" class="struct-section">
+                         <text class="struct-label">可能后果</text>
+                         <text class="struct-value">{{ parseStructuredData(msg.content).possible_consequences }}</text>
+                       </view>
                        <view class="struct-section">
-                         <text class="struct-label">整改建议：</text>
+                         <text class="struct-label">整改建议</text>
                          <text class="struct-value">{{ parseStructuredData(msg.content).suggestion }}</text>
+                       </view>
+                       <view v-if="parseStructuredData(msg.content).report_draft" class="struct-section report-draft-section">
+                         <text class="struct-label">报告草稿（可选采用）</text>
+                         <text class="struct-value">{{ parseStructuredData(msg.content).report_draft }}</text>
                        </view>
                        </view>
                      </view>
                      <view v-else class="struct-list">
                        <view v-for="(item, idx) in parseStructuredData(msg.content).items" :key="idx" class="struct-card">
-                         <text class="struct-heading">隐患分析 {{ idx + 1 }}<text v-if="item.image_id"> · 图片 {{ item.image_id }}</text></text>
-                         <view class="struct-section">
-                           <text class="struct-label">隐患描述：</text>
-                           <text class="struct-value">{{ item.hazard_description }}</text>
+                         <view class="struct-card-head">
+                           <image v-if="resultImageFor(index, idx)" class="struct-card-image" :src="resultImageFor(index, idx)" mode="aspectFill" @click="previewImage(resultImageFor(index, idx))" />
+                           <view class="struct-card-title-copy">
+                             <text class="struct-heading">图片 {{ item.image_id || idx + 1 }}</text>
+                             <view class="struct-item-tags">
+                               <text class="item-tag" :class="confidenceClass(item.confidence_level)">{{ confidenceText(item.confidence_level) }}</text>
+                               <text class="item-tag">{{ item.hazard_level || '需人工复核' }}</text>
+                             </view>
+                           </view>
                          </view>
                          <view class="struct-section">
-                           <text class="struct-label">排查依据：</text>
+                           <text class="struct-label">现场判断</text>
+                           <text class="struct-value">{{ item.hazard_description }}</text>
+                         </view>
+                         <view v-if="item.risk_analysis" class="struct-section">
+                           <text class="struct-label">风险分析</text>
+                           <text class="struct-value">{{ item.risk_analysis }}</text>
+                         </view>
+                         <view v-if="item.possible_consequences" class="struct-section">
+                           <text class="struct-label">可能后果</text>
+                           <text class="struct-value">{{ item.possible_consequences }}</text>
+                         </view>
+                         <view class="struct-section">
+                           <text class="struct-label">主要依据</text>
                            <text class="struct-value">{{ item.basis }}</text>
                          </view>
                          <view class="struct-section">
-                           <text class="struct-label">整改建议：</text>
+                           <text class="struct-label">整改建议</text>
                            <text class="struct-value">{{ item.suggestion }}</text>
+                         </view>
+                         <view v-if="item.report_draft" class="struct-section report-draft-section">
+                           <text class="struct-label">报告草稿（可选采用）</text>
+                           <text class="struct-value">{{ item.report_draft }}</text>
+                         </view>
+                         <view class="result-source-footer">
+                           <text>结论来源：{{ item.analysis_basis_type === 'local_rule' ? '正式规则' : (item.analysis_basis_type === 'local_clause' ? '本地条文参考' : 'AI 事实分析') }}</text>
+                           <text>建议来源：{{ item.analysis_basis_type === 'local_rule' ? '审核规则模板' : (item.ai_advisory_used ? 'AI 补充建议' : '系统保守建议') }}</text>
                          </view>
                        </view>
                      </view>
-                    <view v-if="getDisplayKnowledgeRefs(msg).length || parseStructuredData(msg.content).reference_standards.length" class="reference-panel">
+                    <view v-if="getDisplayKnowledgeRefs(msg).length || parseStructuredData(msg.content).reference_standards.length" class="reference-panel compact">
                       <view class="reference-header">
-                        <text class="reference-title">引用依据</text>
+                        <text class="reference-title">依据快照</text>
                         <text class="reference-subtitle">{{ referenceSubtitle(msg, parseStructuredData(msg.content)) }}</text>
                       </view>
-                      <view v-for="(ref, refIndex) in getDisplayKnowledgeRefs(msg)" :key="'knowledge-ref-' + refIndex" class="reference-item">
+                      <view v-for="(ref, refIndex) in getDisplayKnowledgeRefs(msg).slice(0, 3)" :key="'knowledge-ref-' + refIndex" class="reference-item">
                         <text class="reference-name">{{ formatKnowledgeRefTitle(ref) }}</text>
-                        <text class="reference-content">{{ ref.content || '条款内容为空' }}</text>
+                        <text class="reference-content">{{ compactReferenceContent(ref.content) }}</text>
                         <text v-if="ref.match_keyword" class="reference-keyword">命中关键词：{{ ref.match_keyword }}</text>
+                        <view v-if="ref.applicability_level" class="reference-applicability">
+                          <text>{{ clauseApplicabilityText(ref.applicability_level) }}</text>
+                          <text v-if="ref.applicability_notice">{{ ref.applicability_notice }}</text>
+                        </view>
                       </view>
                       <view v-if="!getDisplayKnowledgeRefs(msg).length">
                         <view v-for="(ref, refIndex) in parseStructuredData(msg.content).reference_standards" :key="'standard-ref-' + refIndex" class="reference-item weak">
@@ -237,7 +254,7 @@
                       </view>
                     </view>
                     <view class="struct-actions">
-                      <button class="mini-btn edit-btn" @click="startEditResult(msg)">编辑修改</button>
+                      <button v-if="!msg.wordPath && !msg.pdfPath" class="mini-btn edit-btn" @click="startEditResult(msg)">编辑结果</button>
                       <button v-if="canConfirmReport(msg)" class="mini-btn save-btn" :disabled="reviewingResult" @click="confirmReport(msg)">确认生成报告</button>
                       <button v-if="canRejectReport(msg)" class="mini-btn struct-cancel-btn" :disabled="reviewingResult" @click="rejectReport(msg)">退回复核</button>
                     </view>
@@ -280,11 +297,11 @@
                     </view>
                   </view>
                 </view>
-                <text v-else class="message-text" selectable>{{ msg.content }}</text>
+                <rich-text v-else class="message-markdown" :nodes="renderMarkdown(msg.content)" />
 
                 <view v-if="msg.wordPath || msg.pdfPath" class="file-links">
-                  <text class="file-link" @click="handleDownload(msg.wordPath, 'word', msg)">Word 报告</text>
-                  <text class="file-link" @click="handleDownload(msg.pdfPath, 'pdf', msg)">PDF 报告</text>
+                  <button class="file-link" @click="handleDownload(msg.wordPath, 'word', msg)">⇩ Word</button>
+                  <button class="file-link" @click="handleDownload(msg.pdfPath, 'pdf', msg)">⇩ PDF</button>
                 </view>
               </view>
             </view>
@@ -295,25 +312,6 @@
 
       <!-- 底部输入区 -->
       <view class="input-container">
-        <view v-if="user.role !== 'admin'" class="inspection-task-panel" :class="{ ready: currentInspectionTask }">
-          <view class="task-panel-main">
-            <text class="task-panel-kicker">当前检查对象</text>
-            <text class="task-panel-title">{{ currentEnterpriseName || '请先选择被检查客户企业' }}</text>
-            <text class="task-panel-desc">{{ currentTaskSummary }}</text>
-          </view>
-          <view class="task-panel-actions compact">
-            <text class="task-panel-hint">企业和任务请在左侧栏选择；图片、AI 分析和报告都会归档到当前任务。</text>
-            <view class="task-panel-links">
-              <text class="task-panel-link" @click="openEnterpriseModal">查看企业档案</text>
-              <text class="task-panel-link" @click="openTaskRecordModal">查看任务记录</text>
-            </view>
-            <view class="trust-legend">
-              <text class="trust-chip high">高可信：命中本地规则和已校验条文</text>
-              <text class="trust-chip medium">中可信：命中本地条文参考</text>
-              <text class="trust-chip low">低可信：仅 AI 参考，需人工复核</text>
-            </view>
-          </view>
-        </view>
         <view class="input-wrapper" :class="{ disabled: !canUseCurrentTask }">
           <view v-if="selectedHazardImages.length" class="selected-preview">
             <scroll-view scroll-x class="selected-preview-scroll">
@@ -329,83 +327,149 @@
               </view>
             </scroll-view>
           </view>
-          <textarea
-            class="chat-input"
-            v-model="prompt"
-            :placeholder="canUseCurrentTask ? '输入现场描述、整改要求或安全生产问题...' : (currentInspectionTask ? '任务已归档，恢复后才能继续对话' : '请先在左侧选择企业并创建检查任务')"
-            :maxlength="1000"
-            @confirm="handleSend"
-            fixed
-          />
-          <view class="input-toolbar">
-            <view class="toolbar-left">
-              <view class="attachment-btn" :class="{ disabled: !canUseCurrentTask }" @click="handlePickImage">
-                <text>{{ selectedHazardIds.length ? '图片已选' : '上传图片' }}</text>
-              </view>
-              <!-- 模型选择 -->
-              <picker class="model-picker" :range="modelList" range-key="label" :value="selectedModelIndex" @change="onModelChange">
-                <view class="model-selector">
-                  <view class="model-copy">
-                    <text class="model-name-text">{{ selectedModelName }}</text>
-                    <text v-if="selectedModelCode" class="model-code-text">{{ selectedModelCode }}</text>
-                  </view>
-                  <text class="model-arrow">切换</text>
-                </view>
-              </picker>
-              <view v-if="selectedHazardIds.length" class="selected-hazard-tip">
-                <text>已选 {{ selectedHazardIds.length }} 张</text>
-                <text class="clear-link" @click="clearSelectedHazards">清空</text>
-              </view>
-            </view>
+          <view class="composer-main">
+            <textarea
+              class="chat-input"
+              v-model="prompt"
+              :disabled="!canUseCurrentTask || loading"
+              :placeholder="canUseCurrentTask ? '描述现场情况，或直接上传照片开始分析' : (currentInspectionTask ? '任务已归档，恢复后才能继续对话' : '请先在左侧选择企业并创建检查任务')"
+              :maxlength="1000"
+              @confirm="handleSend"
+              fixed
+            />
             <button
               class="send-btn"
+              title="发送消息"
               :disabled="!loading && (!canSendMessage || (!prompt && selectedHazardIds.length === 0))"
               @click="loading ? stopCurrentRequest() : handleSend()"
             >
-              {{ loading ? '停止' : '发送' }}
+              <text class="send-icon">{{ loading ? '■' : '↑' }}</text>
+              <text class="send-label">{{ loading ? '停止' : '发送' }}</text>
             </button>
+          </view>
+          <view class="composer-toolbar">
+            <view class="composer-tools">
+              <view class="attachment-btn" :class="{ disabled: !canUseCurrentTask || hazardUploading }" @click="handlePickImage">
+                <text class="tool-icon">＋</text>
+                <text>{{ hazardUploading ? '上传中' : '添加图片' }}</text>
+              </view>
+              <!-- 模型选择保持为一个完整控件，避免名称与切换动作割裂。 -->
+              <picker class="model-picker" :range="modelList" range-key="label" :value="selectedModelIndex" @change="onModelChange">
+                <view class="model-selector">
+                  <text class="model-prefix">模型</text>
+                  <text class="model-name-text">{{ selectedModelName }}</text>
+                  <text class="model-arrow">⌄</text>
+                </view>
+              </picker>
+            </view>
+            <view v-if="selectedHazardIds.length" class="selection-summary">
+              <text>已选 {{ selectedHazardIds.length }} 张</text>
+              <text class="clear-link" @click="clearSelectedHazards">清空</text>
+            </view>
           </view>
         </view>
       </view>
     </view>
 
+    <!-- 检查员内置判定规则说明与本次匹配诊断 -->
+    <view v-if="showDecisionGuideModal && user.role !== 'admin'" class="decision-guide-mask" @click="showDecisionGuideModal = false">
+      <view class="decision-guide-panel" @click.stop="">
+        <view class="decision-guide-header">
+          <view>
+            <text class="decision-guide-title">匹配与可信度说明</text>
+            <text class="decision-guide-subtitle">可信度表示依据来源权威程度，不代表风险高低，也不替代分析结果</text>
+          </view>
+          <button class="drawer-close" title="关闭" @click="showDecisionGuideModal = false">×</button>
+        </view>
+        <scroll-view scroll-y class="decision-guide-body">
+          <view class="decision-level-grid">
+            <view class="decision-level-card high">
+              <text class="decision-level-title">高可信</text>
+              <text>图片事实满足已审核正式规则；规则绑定已校验现行条文。结论和风险等级来自规则，整改来自审核规则模板。</text>
+            </view>
+            <view class="decision-level-card medium">
+              <text class="decision-level-title">中可信</text>
+              <text>未满足正式规则全部条件，但找到可参考的本地现行条文。AI 补充风险、后果和整改，条文适用性在结尾复核。</text>
+            </view>
+            <view class="decision-level-card low">
+              <text class="decision-level-title">低可信</text>
+              <text>未找到正式规则或适用条文。AI 仍生成完整分析与可选报告草稿，但不能编造法规或形成重大隐患正式结论。</text>
+            </view>
+          </view>
+
+          <view class="decision-doc-section">
+            <text class="decision-section-title">规则如何匹配</text>
+            <text>系统只使用图片可见事实触发高可信。不同必备概念必须全部满足；同一概念可配置多个同义表达。排除条件优先阻断，AI 建议关键词只用于条文检索，不能单独触发高可信。</text>
+          </view>
+          <view class="decision-doc-section">
+            <text class="decision-section-title">条文适用程度</text>
+            <text>直接依据：条文包含明确禁止、必须或检查要求，且对象与现场一致。一般参考：关键词相关但尚无正式规则确认。补充依据：处罚或法律责任条款。场景冲突条文会被排除。</text>
+          </view>
+          <view class="decision-doc-section">
+            <text class="decision-section-title">报告与人工复核</text>
+            <text>所有安全生产业务图片都可以选择生成报告。人工复核提示放在结尾，用于确认条文适用性和补充现场证据，不会替代风险分析、可能后果和整改建议。</text>
+          </view>
+
+          <view v-if="activeDecisionData" class="current-decision-section">
+            <view class="current-decision-head">
+              <text class="decision-section-title">本次判定详情</text>
+              <text class="assessment-tag" :class="confidenceClass(activeDecisionData.confidence_level)">{{ confidenceText(activeDecisionData.confidence_level) }}</text>
+            </view>
+            <view class="decision-source-grid">
+              <view><text>结论来源</text><text>{{ conclusionSourceText(activeDecisionData) }}</text></view>
+              <view><text>法规来源</text><text>{{ basisSourceText(activeDecisionData) }}</text></view>
+              <view><text>整改来源</text><text>{{ suggestionSourceText(activeDecisionData) }}</text></view>
+              <view><text>报告状态</text><text>{{ activeDecisionData.report_allowed === false ? '不允许生成' : '可选生成' }}</text></view>
+            </view>
+            <text v-if="activeDecisionData.basis_notice" class="current-basis-notice">{{ activeDecisionData.basis_notice }}</text>
+
+            <view v-if="activeDecisionDiagnostics.length" class="diagnostic-list">
+              <text class="decision-subsection-title">规则匹配诊断</text>
+              <view v-for="diagnostic in activeDecisionDiagnostics.slice(0, 5)" :key="diagnostic.image_id + '-' + diagnostic.rule_id" class="diagnostic-item" :class="{ matched: diagnostic.matched }">
+                <view class="diagnostic-head">
+                  <text>{{ diagnostic.rule_name }}</text>
+                  <text>{{ diagnostic.matched ? '已命中' : '未命中' }}</text>
+                </view>
+                <text>{{ diagnostic.reason }}</text>
+                <text>证据模式：{{ evidenceModeText(diagnostic.evidence_mode) }} · 条款类型：{{ diagnostic.clause_type || '现场直接义务' }}</text>
+                <text v-if="diagnostic.matched_terms?.length">命中必备关键词：{{ diagnostic.matched_terms.join('、') }}</text>
+                <text v-if="diagnostic.missing_required_groups?.length" class="diagnostic-warning">未命中必备关键词：{{ diagnostic.missing_required_groups.join('；') }}</text>
+                <text v-if="diagnostic.excluded_terms?.length" class="diagnostic-warning">命中排除关键词：{{ diagnostic.excluded_terms.join('、') }}</text>
+                <text v-if="diagnostic.inferred_terms?.length">受控归一化：{{ diagnostic.inferred_terms.join('、') }}</text>
+                <text v-if="diagnostic.missing_evidence?.length" class="diagnostic-warning">还需补充：{{ diagnostic.missing_evidence.join('；') }}</text>
+                <text v-if="diagnostic.matched && diagnostic.evidence_mode !== 'image_only'" class="diagnostic-warning">为什么不是高可信：规则虽已命中，但该证据模式不能仅凭图片形成高可信结论。</text>
+              </view>
+            </view>
+
+            <view v-if="activeDecisionRefs.length" class="diagnostic-list">
+              <text class="decision-subsection-title">条文适用性</text>
+              <view v-for="ref in activeDecisionRefs.slice(0, 5)" :key="ref.knowledge_clause_id || formatKnowledgeRefTitle(ref)" class="diagnostic-item clause-item">
+                <view class="diagnostic-head">
+                  <text>{{ formatKnowledgeRefTitle(ref) }}</text>
+                  <text>{{ clauseApplicabilityText(ref.applicability_level) }}</text>
+                </view>
+                <text>{{ ref.applicability_notice || '条文与现场关键词相关，需结合现场确认适用性。' }}</text>
+                <text>依据类型：{{ ref.basis_type === 'supporting' ? '补充依据' : '主依据/检索参考' }} · 条款类型：{{ ref.clause_type || '未标注' }}<text v-if="ref.source_page_no"> · 原页 {{ ref.source_page_no }}</text></text>
+              </view>
+            </view>
+          </view>
+          <view v-else class="decision-empty">完成一次图片分析后，可在这里查看本次规则命中和条文适用详情。</view>
+        </scroll-view>
+      </view>
+    </view>
+
     <!-- 企业信息弹窗：重构为专业表单风格 -->
-    <view v-if="showEnterpriseModal && user.role !== 'admin'" class="form-modal-mask">
-      <view class="form-modal-content">
+    <view v-if="showEnterpriseModal && user.role !== 'admin'" class="form-modal-mask drawer-mask" @click="showEnterpriseModal = false">
+      <view class="form-modal-content drawer-panel" @click.stop="">
         <!-- 弹窗头部：带返回按钮 -->
         <view class="form-header">
-          <text class="modal-back-btn" @click="showEnterpriseModal = false">‹</text>
-          <text class="header-title">客户企业档案</text>
+          <text class="header-title">企业基础信息</text>
+          <button class="drawer-close" title="关闭" @click="showEnterpriseModal = false">×</button>
         </view>
 
         <!-- 表单主体：滚动区域 -->
         <scroll-view scroll-y class="form-body">
-          <view class="client-picker-section">
-            <view class="form-section-title compact">
-              <text>选择已保存企业</text>
-              <text>检查员只能查看并选择管理员分配的客户企业，企业主档由管理员维护</text>
-            </view>
-            <view class="client-search-row">
-              <input class="item-input client-search-input" v-model="clientEnterpriseKeyword" placeholder="输入企业名称、地区、联系人搜索" placeholder-class="placeholder" @confirm="searchClientEnterprises" />
-              <button class="client-search-btn" :disabled="clientEnterpriseLoading" @click="searchClientEnterprises">{{ clientEnterpriseLoading ? '搜索中' : '搜索' }}</button>
-            </view>
-            <view v-if="clientEnterpriseList.length" class="client-result-list">
-              <view
-                v-for="item in clientEnterpriseList"
-                :key="item.id"
-                class="client-result-item"
-                :class="{ active: Number(currentEnterpriseId) === Number(item.id) }"
-                @click="selectClientEnterprise(item)"
-              >
-                <view class="client-result-copy">
-                  <text class="client-result-name">{{ item.name }}</text>
-                  <text class="client-result-meta">{{ item.region || '地区未填' }} · {{ item.industry || '行业未填' }}</text>
-                </view>
-                <text class="client-result-action">{{ Number(currentEnterpriseId) === Number(item.id) ? '已选' : '选择' }}</text>
-              </view>
-            </view>
-            <text v-else class="client-empty-tip">未搜索到企业时，请联系管理员维护客户档案或分配检查权限。</text>
-          </view>
+          <view class="drawer-intro">企业档案由管理员维护；检查员在此只读查看报告所使用的基础信息。</view>
           <view class="form-section">
             <view class="form-section-title">
               <text>基础档案</text>
@@ -429,8 +493,7 @@
               <!-- #ifndef H5 -->
               <picker class="picker-container" disabled mode="region" @change="onRegionChange" :value="enterpriseForm.region?.split('-')">
                 <view class="picker-value" :class="{ 'placeholder': !enterpriseForm.region }">
-                  {{ enterpriseForm.region || '请选择省/市/区' }}
-                  <text class="arrow">></text>
+                  {{ enterpriseForm.region || '未填写所属区域' }}
                 </view>
               </picker>
               <!-- #endif -->
@@ -467,7 +530,7 @@
                 <text>所属行业</text>
               </view>
               <picker class="picker-container" disabled :range="industryOptions" @change="changeEnterpriseIndustry">
-                <view class="picker-value" :class="{ 'placeholder': !enterpriseForm.industry }">{{ enterpriseForm.industry || '请选择所属行业' }}<text class="arrow">></text></view>
+                <view class="picker-value" :class="{ 'placeholder': !enterpriseForm.industry }">{{ enterpriseForm.industry || '未填写所属行业' }}</view>
               </picker>
             </view>
             <view class="form-item">
@@ -475,7 +538,7 @@
                 <text>企业类型</text>
               </view>
               <picker class="picker-container" disabled :range="enterpriseTypeOptions" @change="changeEnterpriseType">
-                <view class="picker-value" :class="{ 'placeholder': !enterpriseForm.enterprise_type }">{{ enterpriseForm.enterprise_type || '请选择企业类型' }}<text class="arrow">></text></view>
+                <view class="picker-value" :class="{ 'placeholder': !enterpriseForm.enterprise_type }">{{ enterpriseForm.enterprise_type || '未填写企业类型' }}</view>
               </picker>
             </view>
             <view class="form-item border-none">
@@ -483,7 +546,7 @@
                 <text>企业规模</text>
               </view>
               <picker class="picker-container" disabled :range="scaleOptions" @change="changeEnterpriseScale">
-                <view class="picker-value" :class="{ 'placeholder': !enterpriseForm.scale }">{{ enterpriseForm.scale || '请选择企业规模' }}<text class="arrow">></text></view>
+                <view class="picker-value" :class="{ 'placeholder': !enterpriseForm.scale }">{{ enterpriseForm.scale || '未填写企业规模' }}</view>
               </picker>
             </view>
           </view>
@@ -528,7 +591,7 @@
                 <text>排查日期</text>
               </view>
               <picker class="picker-container" disabled mode="date" :value="enterpriseForm.inspection_date" @change="changeEnterpriseInspectionDate">
-                <view class="picker-value" :class="{ 'placeholder': !enterpriseForm.inspection_date }">{{ enterpriseForm.inspection_date || '请选择排查日期' }}<text class="arrow">></text></view>
+                <view class="picker-value" :class="{ 'placeholder': !enterpriseForm.inspection_date }">{{ enterpriseForm.inspection_date || '未填写排查日期' }}</view>
               </picker>
             </view>
             <view class="form-item form-item-vertical border-none">
@@ -546,110 +609,19 @@
           </view>
         </scroll-view>
 
-        <!-- 底部操作区：检查员只查看和选择企业，企业主档由管理员维护 -->
-        <view class="form-footer">
-          <button class="footer-action-btn secondary-btn" @click="showEnterpriseModal = false">关闭</button>
-        </view>
       </view>
     </view>
 
-    <!-- 隐患图片弹窗：上传/查看/删除 -->
-    <view v-if="showHazardImageModal && user.role !== 'admin'" class="form-modal-mask">
-      <view class="form-modal-content">
-        <view class="form-header">
-          <text class="modal-back-btn" @click="showHazardImageModal = false">‹</text>
-          <text class="header-title">隐患图片上传</text>
-        </view>
-
-        <view class="hazard-toolbar">
-          <view class="hazard-toolbar-main">
-            <button class="footer-action-btn primary-btn" :disabled="hazardUploading || !canUseCurrentTask" @click="pickHazardImages">
-              {{ hazardUploading ? '上传中...' : (canUseCurrentTask ? '选择图片上传' : (currentInspectionTask ? '任务已归档' : '请先创建检查任务')) }}
-            </button>
-            <button v-if="hazardFailedPaths.length" class="footer-action-btn primary-btn" :disabled="hazardUploading" @click="retryFailedUploads">
-              重试失败({{ hazardFailedPaths.length }})
-            </button>
-            <button class="footer-action-btn secondary-btn" @click="fetchHazardImages">刷新列表</button>
-          </view>
-          <view v-if="selectedHazardIds.length" class="hazard-selected-info">
-            <text>已选 {{ selectedHazardIds.length }} 张</text>
-            <text class="hazard-clear" @click="clearSelectedHazards">清空</text>
-          </view>
-        </view>
-
-        <scroll-view scroll-y class="hazard-body">
-          <view v-if="hazardImageList.length === 0" class="empty-tip">暂无图片，请先上传</view>
-          <view v-else class="hazard-grid">
-            <view v-for="img in hazardImageList" :key="img.id" class="hazard-item">
-              <view class="hazard-thumb-wrap">
-                <image class="hazard-thumb" :src="fileUrl(img.file_path)" mode="aspectFill" @click="previewImage(fileUrl(img.file_path))" />
-                <text class="hazard-status">{{ selectedHazardIds.includes(img.id) ? '已选' : '待选' }}</text>
-              </view>
-              <view
-                class="hazard-select"
-                :class="{ active: selectedHazardIds.includes(img.id) }"
-                @click.stop="toggleHazardSelect(img)"
-              >
-                <text v-if="selectedHazardIds.includes(img.id)" class="hazard-select-icon">✓</text>
-              </view>
-              <view class="hazard-meta">
-                <view class="hazard-copy">
-                  <text class="hazard-name">{{ img.original_name || ('图片 #' + img.id) }}</text>
-                  <text class="hazard-sub">{{ formatFileSize(img.file_size) }} · {{ formatDateTime(img.created_at) }}</text>
-                </view>
-                <view class="hazard-card-actions">
-                  <button class="hazard-action" @click.stop="toggleHazardSelect(img)">{{ selectedHazardIds.includes(img.id) ? '取消' : '选择' }}</button>
-                  <button class="hazard-del" @click.stop="deleteHazardImage(img)">删除</button>
-                </view>
-              </view>
-            </view>
-          </view>
-        </scroll-view>
-      </view>
-    </view>
-
-    <!-- 删除确认弹窗：H5 下避免 uni.showModal 被遮罩层盖住 -->
 
 
-    <view v-if="showTaskRecordModal && user.role !== 'admin'" class="form-modal-mask">
-      <view class="form-modal-content task-record-modal">
-        <view class="form-header">
-          <text class="modal-back-btn" @click="showTaskRecordModal = false">x</text>
-          <text class="header-title">检查任务记录</text>
-        </view>
-        <view class="task-record-summary">
-          <text>任务是一家客户企业下的一次排查归档。图片、AI 分析和报告都会绑定到任务，可随时回来继续补充。</text>
-        </view>
-        <scroll-view scroll-y class="task-record-body">
-          <view v-if="inspectionTaskList.length === 0" class="empty-tip">暂无检查任务，请先选择客户企业并创建任务</view>
-          <view
-            v-for="task in inspectionTaskList"
-            :key="task.id"
-            class="task-record-item"
-            :class="{ active: currentInspectionTask && Number(currentInspectionTask.id) === Number(task.id) }"
-            @click="selectInspectionTask(task)"
-          >
-            <view class="task-record-copy">
-              <text class="task-record-title">{{ task.enterprise_name || '未命名客户' }}</text>
-              <text class="task-record-meta">{{ task.task_no }} - {{ task.inspection_date || '未填写日期' }} - {{ task.status === 'archived' ? '已归档' : '可继续' }}</text>
-              <text class="task-record-meta">图片 {{ task.image_count || 0 }} 张 - 报告 {{ task.report_count || 0 }} 份 - 检查员 {{ task.inspector_name || '未知' }}</text>
-            </view>
-            <text class="task-record-action">{{ currentInspectionTask && Number(currentInspectionTask.id) === Number(task.id) ? '当前' : '继续' }}</text>
-          </view>
-        </scroll-view>
-      </view>
-    </view>
-
-    <view v-if="showHazardDeleteConfirm" class="confirm-mask" @click="showHazardDeleteConfirm = false">
-      <view class="confirm-card" @click.stop="">
-        <text class="confirm-title">确认删除</text>
-        <text class="confirm-content">删除后无法恢复，且可能影响关联分析/报告</text>
-        <view class="confirm-actions">
-          <button class="confirm-btn cancel" @click="showHazardDeleteConfirm = false">取消</button>
-          <button class="confirm-btn danger" :disabled="hazardDeleting" @click="confirmDeleteHazardImage">删除</button>
-        </view>
-      </view>
-    </view>
+    <TaskCreateDialog
+      v-if="showTaskCreateDialog && user.role !== 'admin'"
+      :enterprise="enterpriseForm"
+      :defaults="taskCreateDefaults"
+      :submitting="taskCreating"
+      @close="showTaskCreateDialog = false"
+      @submit="startInspectionTask"
+    />
 
     <!-- 移动端侧边栏遮罩 -->
     <view v-if="showSidebar" class="sidebar-mask" @click="showSidebar = false"></view>
@@ -658,7 +630,10 @@
 
 <script setup>
 import { ref, computed, onMounted, nextTick } from 'vue'
+import { marked } from 'marked'
 import { apiUrl, clearLoginSession, downloadFile, fileUrl, getAccessToken, getStoredUser, request, requestTask, uploadFile } from '../../common/api-config'
+import InspectorSidebar from '../../components/inspector/InspectorSidebar.vue'
+import TaskCreateDialog from '../../components/inspector/TaskCreateDialog.vue'
 
 const user = ref({})
 const prompt = ref('')
@@ -669,8 +644,11 @@ const currentSessionId = ref(null)
 const currentSessionTitle = ref('新对话')
 const sessionList = ref([])
 const showSidebar = ref(false)
+const sidebarCollapsed = ref(false)
 const lastMessageId = ref('')
 const showEnterpriseModal = ref(false)
+const showDecisionGuideModal = ref(false)
+const decisionGuideData = ref(null)
 const createEmptyEnterpriseForm = () => ({
   name: '',
   region: '',
@@ -703,14 +681,11 @@ const toDateOnly = (value) => {
   if (!Number.isNaN(parsed.getTime())) return parsed.toISOString().slice(0, 10)
   return new Date().toISOString().slice(0, 10)
 }
-const showHazardImageModal = ref(false)
-const showTaskRecordModal = ref(false)
+const showTaskCreateDialog = ref(false)
+const taskListLoading = ref(false)
 const hazardImageList = ref([])
 const hazardUploading = ref(false)
 const hazardFailedPaths = ref([])
-const showHazardDeleteConfirm = ref(false)
-const hazardDeleting = ref(false)
-const pendingHazardDelete = ref(null)
 const savingResult = ref(false)
 const reviewingResult = ref(false)
 const selectedHazardIds = ref([])
@@ -730,6 +705,29 @@ const taskContextVersion = ref(0)
 
 /** 当前用户头像显示内容，避免用户侧消息没有身份标识 */
 const userInitial = computed(() => String(user.value?.username || 'U').slice(0, 1).toUpperCase())
+
+/** Markdown 渲染缓存，避免长历史消息在每次响应式更新时重复解析。 */
+const markdownCache = new Map()
+
+/**
+ * 安全渲染 AI Markdown 回复。
+ * 先转义原始 HTML，再交给 marked 解析，防止模型输出脚本或任意标签。
+ */
+const renderMarkdown = (content) => {
+  const source = String(content || '')
+  if (markdownCache.has(source)) return markdownCache.get(source)
+  const escaped = source
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;')
+  let html = marked.parse(escaped, { gfm: true, breaks: true })
+  html = String(html).replace(/href="(?!https?:|mailto:|#)[^"]*"/gi, 'href="#"')
+  if (markdownCache.size >= 80) markdownCache.delete(markdownCache.keys().next().value)
+  markdownCache.set(source, html)
+  return html
+}
 
 /** 当前模型配置名称，和模型 ID 分开展示，避免重复长文本挤压输入区 */
 const selectedModel = computed(() => modelList.value[selectedModelIndex.value] || modelList.value[0] || { label: '默认模型', code: '' })
@@ -752,6 +750,23 @@ const currentTaskSummary = computed(() => {
   if (task.status === 'archived') return (task.task_no || '未编号任务') + ' - 已归档，只能查看历史记录，恢复后才能继续上传、对话和分析'
   return (task.task_no || '未编号任务') + ' - ' + (task.inspection_date || '未填写日期') + ' - 图片、分析和报告将归档到此任务'
 })
+
+/** 顶部状态条使用短文案，避免重复解释占用对话空间。 */
+const compactTaskSummary = computed(() => {
+  if (!currentEnterpriseId.value) return '选择管理员分配的企业后查看检查任务'
+  if (!currentInspectionTask.value) return '选择已有任务，或新建一次现场检查'
+  if (currentInspectionTask.value.status === 'archived') return '任务已归档，仅可查看历史；恢复后可继续检查'
+  const task = currentInspectionTask.value
+  return `${String(task.inspection_date || '日期未填写').slice(0, 10)} · ${task.location || enterpriseForm.value.address || '地点未填写'} · 图片 ${task.image_count || 0} · 报告 ${task.report_count || 0}`
+})
+
+/** 新建任务表单默认继承企业地址，但必须由检查员确认后提交。 */
+const taskCreateDefaults = computed(() => ({
+  inspection_date: toDateOnly(enterpriseForm.value.inspection_date),
+  location: enterpriseForm.value.address || enterpriseForm.value.region || '',
+  requirement: '现场安全检查',
+  remark: enterpriseForm.value.project_name || '',
+}))
 
 /** 没有检查任务时禁止上传和分析，防止图片脱离客户企业归档 */
 const canUseCurrentTask = computed(() => !!currentInspectionTask.value && currentInspectionTask.value.status !== 'archived')
@@ -806,6 +821,9 @@ const normalizeKnowledgeRefs = (refs) => {
       clause_no: ref.clause_no || ref.clause || '',
       content: ref.content || ref.text || '',
       match_keyword: ref.match_keyword || '',
+      applicability_level: ref.applicability_level || '',
+      applicability_notice: ref.applicability_notice || '',
+      match_keywords: Array.isArray(ref.match_keywords) ? ref.match_keywords : [],
     }))
     .filter((ref) => ref.source_title || ref.source_code || ref.clause_no || ref.content)
 }
@@ -828,6 +846,24 @@ const formatReferenceStandardTitle = (ref) => {
 
 /** 获取当前消息可展示的引用依据，优先使用后端保存的本地知识库快照 */
 const getDisplayKnowledgeRefs = (msg) => normalizeKnowledgeRefs(msg?.knowledgeRefs || msg?.knowledge_refs || [])
+
+/** 引用正文在对话中只保留摘要，完整快照仍进入报告和管理端。 */
+const compactReferenceContent = (value) => {
+  const text = String(value || '条款内容为空').replace(/\s+/g, ' ').trim()
+  return text.length > 150 ? `${text.slice(0, 150)}...` : text
+}
+
+/** 将分析项与前一条用户消息中的图片按顺序对应。 */
+const resultImageFor = (messageIndex, itemIndex) => {
+  for (let index = Number(messageIndex) - 1; index >= 0; index -= 1) {
+    const message = messages.value[index]
+    if (message?.role !== 'user') continue
+    if (Array.isArray(message.images) && message.images[itemIndex]) return message.images[itemIndex].url
+    if (itemIndex === 0 && message.image) return message.image
+    return ''
+  }
+  return ''
+}
 
 /** 判断后端/JSON 返回的报告允许字段是否明确禁止生成报告 */
 const isReportAllowedFalse = (value) => value === false || value === 0 || value === '0'
@@ -864,6 +900,10 @@ const attachAssessmentFields = (target, data) => ({
   analysis_basis_type: data.analysis_basis_type || '',
   fallback_used: data.fallback_used === true || data.fallback_used === 1 || data.fallback_used === '1',
   basis_notice: data.basis_notice || '',
+  confidence_counts: data.confidence_counts || {},
+  rule_match_diagnostics: Array.isArray(data.rule_match_diagnostics) ? data.rule_match_diagnostics : [],
+  matching_explanation: data.matching_explanation || '',
+  source_trace: data.source_trace && typeof data.source_trace === 'object' ? data.source_trace : {},
 })
 
 /** 场景状态展示文案 */
@@ -908,6 +948,14 @@ const basisTypeText = (type) => {
   return map[String(type || 'ai_fallback')] || '待人工复核'
 }
 
+const evidenceModeText = (mode) => ({
+  image_only: '仅凭图片可判断',
+  image_plus_context: '图片 + 现场上下文',
+  image_plus_record: '图片 + 台账/记录',
+  image_plus_measurement: '图片 + 量测/检测',
+  manual_review: '仅人工复核',
+}[String(mode || 'manual_review')] || '仅人工复核')
+
 const evidenceText = (status) => {
   const map = {
     sufficient: '充分',
@@ -916,6 +964,39 @@ const evidenceText = (status) => {
     not_applicable: '不适用',
   }
   return map[String(status || 'insufficient')] || '不足'
+}
+
+/**
+ * 统一旧版低可信结果的展示语义。
+ * 历史记录可能同时保存 ai_fallback 与旧版候选规则，不能再把候选项展示成正式命中依据。
+ */
+const normalizeLegacyFallbackResult = (data) => {
+  if (!data || String(data.analysis_basis_type || '') !== 'ai_fallback') return data
+  const normalizeItem = (item = {}) => {
+    const itemBasisType = String(item.analysis_basis_type || data.analysis_basis_type || '')
+    if (itemBasisType !== 'ai_fallback') return item
+    const description = String(item.hazard_description || '')
+      .replace(/(?:^|[；。]\s*)命中规则[：:].*?(?=[；。]|$)/g, '')
+      .replace(/\s{2,}/g, ' ')
+      .trim()
+    return {
+      ...item,
+      hazard_description: description || '当前未命中本地启用规则或适用条文，需结合现场资料人工复核。',
+      hazard_level: ['重大隐患', '疑似重大隐患'].includes(String(item.hazard_level || '')) ? '需人工复核' : (item.hazard_level || '需人工复核'),
+      basis: '未命中本地启用规则或适用条文，以下结论为 AI 事实分析，需人工复核。',
+      matched_rules: [],
+      legal_refs: [],
+    }
+  }
+  return {
+    ...data,
+    hazard_level: ['重大隐患', '疑似重大隐患'].includes(String(data.hazard_level || '')) ? '需人工复核' : (data.hazard_level || '需人工复核'),
+    basis: data.mode === 'single' ? '未命中本地启用规则或适用条文，以下结论为 AI 事实分析，需人工复核。' : data.basis,
+    matched_rules: [],
+    legal_refs: [],
+    reference_standards: [],
+    items: Array.isArray(data.items) ? data.items.map(normalizeItem) : data.items,
+  }
 }
 
 // 尝试解析结构化数据 (9.6 智能隐患分析模块)
@@ -937,22 +1018,22 @@ const parseStructuredData = (content) => {
     // 2) 多图结构化：{ items: [{ image_id, hazard_description, basis, suggestion }] }
     if (data && typeof data === 'object') {
       if (Array.isArray(data.items)) {
-        return attachAssessmentFields({
+        return normalizeLegacyFallbackResult(attachAssessmentFields({
           mode: 'multi',
           items: data.items,
           reference_standards: Array.isArray(data.reference_standards) ? data.reference_standards : [],
           comprehensive_opinion: data.comprehensive_opinion || null,
-        }, data)
+        }, data))
       }
       if (data.hazard_description) {
-        return attachAssessmentFields({
+        return normalizeLegacyFallbackResult(attachAssessmentFields({
           mode: 'single',
           hazard_description: data.hazard_description,
           basis: data.basis || '',
           suggestion: data.suggestion || '',
           reference_standards: Array.isArray(data.reference_standards) ? data.reference_standards : [],
           comprehensive_opinion: data.comprehensive_opinion || null,
-        }, data)
+        }, data))
       }
     }
   } catch (e) {
@@ -960,6 +1041,52 @@ const parseStructuredData = (content) => {
   }
   return null
 }
+
+/** 获取最近一次结构化分析结果。 */
+const latestDecisionData = computed(() => {
+  for (let index = messages.value.length - 1; index >= 0; index -= 1) {
+    const data = parseStructuredData(messages.value[index]?.content)
+    if (data) return data
+  }
+  return null
+})
+
+const activeDecisionData = computed(() => decisionGuideData.value || latestDecisionData.value)
+const activeDecisionDiagnostics = computed(() => activeDecisionData.value?.rule_match_diagnostics || [])
+const activeDecisionRefs = computed(() => {
+  const data = activeDecisionData.value
+  if (!data) return []
+  if (Array.isArray(data.legal_refs) && data.legal_refs.length) return data.legal_refs
+  return (data.items || []).flatMap((item) => item.legal_refs || [])
+})
+
+/** 打开规则说明；从结果卡进入时固定展示该次分析快照。 */
+const openDecisionGuide = (data = null) => {
+  decisionGuideData.value = data || latestDecisionData.value
+  showDecisionGuideModal.value = true
+}
+
+const clauseApplicabilityText = (level) => ({
+  high: '直接依据',
+  medium: '一般参考',
+  supporting: '补充依据',
+  conflict: '场景冲突',
+}[String(level || 'medium')] || '一般参考')
+
+const conclusionSourceText = (data = {}) => ({
+  local_rule: '已审核正式规则',
+  local_clause: '本地条文参考 + AI 分析',
+  ai_fallback: 'AI 可见事实分析',
+  non_business: '非业务场景门控',
+}[data.analysis_basis_type] || '待确认')
+
+const basisSourceText = (data = {}) => data.analysis_basis_type === 'local_rule'
+  ? '规则绑定的已校验条文'
+  : (data.analysis_basis_type === 'local_clause' ? '关键词检索的本地现行条文' : '未找到本地依据')
+
+const suggestionSourceText = (data = {}) => data.analysis_basis_type === 'local_rule'
+  ? '管理员审核的规则整改模板'
+  : ((data.items || []).some((item) => item.ai_advisory_used) ? 'AI 补充整改建议' : '系统保守建议')
 
 /** 保存编辑结果时保留规则初判字段，避免编辑正文后丢失依据追溯和报告拦截状态 */
 const buildAssessmentFieldsForSave = (data = {}) => ({
@@ -979,13 +1106,19 @@ const buildAssessmentFieldsForSave = (data = {}) => ({
   analysis_basis_type: data.analysis_basis_type || '',
   fallback_used: data.fallback_used === true || data.fallback_used === 1 || data.fallback_used === '1',
   basis_notice: data.basis_notice || '',
+  confidence_counts: data.confidence_counts || {},
+  source_trace: data.source_trace && typeof data.source_trace === 'object' ? data.source_trace : {},
 })
 
 /** 报告提示文案，帮助检查员理解不同可信度的边界 */
 const reportHintText = (data = {}) => {
   const level = String(data.confidence_level || '')
   if (level === 'high') return '本次结果命中本地启用规则和已校验条文，可作为高可信初判，正式报告仍需人工确认。'
-  if (level === 'medium') return '本次结果仅命中本地法规条文，未命中正式规则；允许生成报告，但必须人工复核。'
+  if (level === 'medium') {
+    return Number(data.confidence_counts?.high || 0) > 0
+      ? '本次包含规则命中和法规参考，整体按较低可信度标记；未命中规则的图片必须人工复核。'
+      : '本次仅命中本地法规条文，未命中正式规则；允许生成报告，但必须人工复核。'
+  }
   if (level === 'low') return '本次结果未找到本地规则或条文依据，仅提供低可信 AI 参考；生成报告时会明确标记。'
   if (level === 'non_business') return '当前图片不属于安全生产检查场景，不生成安全隐患报告。'
   return ''
@@ -1034,11 +1167,15 @@ const confirmReport = (msg) => {
   const modalContent = level === 'low'
     ? '当前结果仅为低可信 AI 参考，未命中本地规则或条文依据。生成报告后会明确标记“低可信参考，需人工复核”。确认继续？'
     : (level === 'medium'
-      ? '当前结果仅命中本地法规条文，未命中正式隐患规则。生成报告后会明确标记“本地法规参考，需人工复核”。确认继续？'
+      ? (Number(data.confidence_counts?.high || 0) > 0
+        ? '当前结果同时包含规则命中和法规参考，整体按中可信处理。未命中正式规则的图片仍需人工复核，确认生成报告？'
+        : '当前结果仅命中本地法规条文，未命中正式隐患规则。生成报告后会明确标记“本地法规参考，需人工复核”。确认继续？')
       : '确认基于当前分析结果生成正式报告？')
   uni.showModal({
     title: modalTitle,
     content: modalContent,
+    confirmText: '确认生成',
+    cancelText: '取消',
     success: (modalRes) => {
       if (!modalRes.confirm) return
       reviewingResult.value = true
@@ -1084,6 +1221,10 @@ const rejectReport = (msg) => {
 }
 // 开始编辑结果
 const startEditResult = (msg) => {
+  if (msg.wordPath || msg.pdfPath) {
+    uni.showToast({ title: '正式报告已生成；如需调整，请退回复核后重新编辑', icon: 'none' })
+    return
+  }
   const data = parseStructuredData(msg.content)
   if (data) {
     msg.isEditing = true
@@ -1162,20 +1303,6 @@ onMounted(() => {
 })
 
 /**
- * 打开隐患图片弹窗
- * 弹窗内支持上传、预览、删除与刷新列表
- */
-const openHazardImageModal = () => {
-  if (!canUseCurrentTask.value) {
-    uni.showToast({ title: currentInspectionTask.value ? '任务已归档，恢复后才能继续上传图片' : '请先选择企业并创建检查任务', icon: 'none' })
-    openEnterpriseModal()
-    return
-  }
-  showHazardImageModal.value = true
-  fetchHazardImages()
-}
-
-/**
  * 获取隐患图片列表
  * @returns {void}
  */
@@ -1197,8 +1324,6 @@ const fetchHazardImages = () => {
 const pickHazardImages = () => {
   if (!canUseCurrentTask.value || !currentInspectionTask.value?.id) {
     uni.showToast({ title: currentInspectionTask.value ? '任务已归档，恢复后才能继续上传图片' : '请先选择企业并创建检查任务', icon: 'none' })
-    showHazardImageModal.value = false
-    openEnterpriseModal()
     return
   }
   if (hazardUploading.value) return
@@ -1208,7 +1333,13 @@ const pickHazardImages = () => {
       const files = res.tempFilePaths || []
       if (!files.length) return
       hazardFailedPaths.value = []
-      await uploadHazardImages(files)
+      const uploadedIds = await uploadHazardImages(files)
+      if (!uploadedIds.length) return
+      selectedHazardIds.value = Array.from(new Set([
+        ...selectedHazardIds.value.map(Number),
+        ...uploadedIds.map(Number),
+      ]))
+      uni.showToast({ title: '已添加 ' + uploadedIds.length + ' 张图片，可补充描述后发送', icon: 'none' })
     }
   })
 }
@@ -1221,7 +1352,6 @@ const pickHazardImages = () => {
 const uploadHazardImages = async (filePaths) => {
   if (!canUseCurrentTask.value || !currentInspectionTask.value?.id) {
     uni.showToast({ title: currentInspectionTask.value ? '任务已归档，恢复后才能继续上传图片' : '请先选择企业并创建检查任务', icon: 'none' })
-    openEnterpriseModal()
     return []
   }
   hazardUploading.value = true
@@ -1266,7 +1396,7 @@ const uploadHazardImages = async (filePaths) => {
     if (hazardFailedPaths.value.length) {
       uni.showToast({ title: failedMessages[0] || `部分失败：${hazardFailedPaths.value.length} 张`, icon: 'none' })
     } else {
-      uni.showToast({ title: '上传完成', icon: 'success' })
+      // 上传只加入待发送附件，分析必须由检查员主动发送。
     }
   } finally {
     uni.hideLoading()
@@ -1274,56 +1404,6 @@ const uploadHazardImages = async (filePaths) => {
   }
 
   return uploadedIds
-}
-
-/**
- * 重试失败的上传任务
- * @returns {Promise<void>}
- */
-const retryFailedUploads = async () => {
-  const pending = hazardFailedPaths.value.slice()
-  if (!pending.length) return
-  hazardFailedPaths.value = []
-  await uploadHazardImages(pending)
-}
-
-/**
- * 删除隐患图片（包含二次确认）
- * @param {{id:number, file_path:string}} img
- * @returns {void}
- */
-const deleteHazardImage = (img) => {
-  pendingHazardDelete.value = img
-  showHazardDeleteConfirm.value = true
-}
-
-/**
- * 确认删除隐患图片
- * @returns {void}
- */
-const confirmDeleteHazardImage = () => {
-  const img = pendingHazardDelete.value
-  if (!img?.id || hazardDeleting.value) return
-  hazardDeleting.value = true
-
-  request({
-    url: apiUrl('/api/hazard/images/delete'),
-    method: 'POST',
-    data: { id: img.id },
-  }).then((res) => {
-      if (res.data?.success) {
-        uni.showToast({ title: '已删除' })
-        fetchHazardImages()
-        showHazardDeleteConfirm.value = false
-        pendingHazardDelete.value = null
-      } else {
-        uni.showToast({ title: res.data?.message || '删除失败', icon: 'none' })
-      }
-    }).catch(() => {
-      uni.showToast({ title: '网络错误，请稍后重试', icon: 'none' })
-    }).finally(() => {
-      hazardDeleting.value = false
-    })
 }
 
 /**
@@ -1404,11 +1484,31 @@ const resetTaskContext = () => {
 const refreshInspectorWorkspace = async () => {
   await searchClientEnterprises()
   if (currentEnterpriseId.value) await fetchInspectionTasks()
+  uni.showToast({ title: '企业与任务已刷新', icon: 'none' })
+}
+
+/** 打开任务创建表单，不再通过单击直接生成空任务。 */
+const openTaskCreateDialog = () => {
+  if (!currentEnterpriseId.value) {
+    showSidebar.value = true
+    uni.showToast({ title: '请先选择负责企业', icon: 'none' })
+    return
+  }
+  showTaskCreateDialog.value = true
+}
+
+/** 切换归档显示时立即重新请求，避免开关状态和列表内容不一致。 */
+const toggleArchivedTasks = async () => {
+  showArchivedTasks.value = !showArchivedTasks.value
+  await fetchInspectionTasks()
 }
 
 const openEnterpriseModal = () => {
   showSidebar.value = true
-  uni.showToast({ title: '请在左侧栏选择管理员分配的企业', icon: 'none' })
+  showEnterpriseModal.value = true
+  if (!currentEnterpriseId.value) {
+    uni.showToast({ title: '请先在左侧栏选择管理员分配的企业', icon: 'none' })
+  }
   searchClientEnterprises()
 }
 
@@ -1449,11 +1549,6 @@ const resetEnterpriseDraft = () => {
   uni.showToast({ title: '检查员不能新建企业，请联系管理员维护企业档案', icon: 'none' })
 }
 
-const openTaskRecordModal = async () => {
-  showSidebar.value = true
-  await fetchInspectionTasks()
-}
-
 const selectInspectionTask = async (task) => {
   if (!task?.id) return
   const contextVersion = taskContextVersion.value + 1
@@ -1477,6 +1572,7 @@ const selectInspectionTask = async (task) => {
   prompt.value = ''
   selectedHazardIds.value = []
   sessionList.value = []
+  showEnterpriseModal.value = false
   await fetchHazardImages()
   if (contextVersion !== taskContextVersion.value) return
   await fetchSessions({ autoLoadLatest: true, contextVersion, inspectionTaskId: task.id })
@@ -1523,6 +1619,8 @@ const loadTaskHistory = async (taskId, expectedVersion = taskContextVersion.valu
 }
 
 const fetchInspectionTasks = () => {
+  if (taskListLoading.value) return Promise.resolve()
+  taskListLoading.value = true
   const payload = { limit: 100, include_archived: showArchivedTasks.value }
   if (currentEnterpriseId.value) payload.enterprise_id = currentEnterpriseId.value
   return request({
@@ -1530,32 +1628,48 @@ const fetchInspectionTasks = () => {
     method: 'POST',
     data: payload,
   }).then((res) => {
-    if (!res.data?.success) return
+    if (!res.data?.success) {
+      uni.showToast({ title: res.data?.message || '任务加载失败', icon: 'none' })
+      return
+    }
     inspectionTaskList.value = res.data.data || []
-  }).catch(() => {})
+  }).catch(() => {
+    uni.showToast({ title: '任务加载失败，请检查网络', icon: 'none' })
+  }).finally(() => {
+    taskListLoading.value = false
+  })
 }
 
 const toggleTaskArchive = async (task) => {
   if (!task?.id) return
   const archived = task.status === 'archived'
-  try {
-    const res = await request({
-      url: apiUrl(archived ? '/api/inspection-tasks/restore' : '/api/inspection-tasks/archive'),
-      method: 'POST',
-      data: { id: task.id },
-    })
-    if (res.data?.success) {
-      uni.showToast({ title: archived ? '任务已恢复' : '任务已归档', icon: 'success' })
-      if (currentInspectionTask.value && Number(currentInspectionTask.value.id) === Number(task.id)) {
-        currentInspectionTask.value = { ...currentInspectionTask.value, status: archived ? 'active' : 'archived' }
+  uni.showModal({
+    title: archived ? '恢复任务' : '归档任务',
+    content: archived ? '恢复后可继续在该任务下上传图片、对话和生成报告。确认恢复？' : '归档后该任务只保留历史记录，暂时不能继续上传图片和发起分析。确认归档？',
+    confirmText: archived ? '确认恢复' : '确认归档',
+    cancelText: '取消',
+    success: async (modalRes) => {
+      if (!modalRes.confirm) return
+      try {
+        const res = await request({
+          url: apiUrl(archived ? '/api/inspection-tasks/restore' : '/api/inspection-tasks/archive'),
+          method: 'POST',
+          data: { id: task.id },
+        })
+        if (res.data?.success) {
+          uni.showToast({ title: archived ? '任务已恢复' : '任务已归档', icon: 'success' })
+          if (currentInspectionTask.value && Number(currentInspectionTask.value.id) === Number(task.id)) {
+            currentInspectionTask.value = { ...currentInspectionTask.value, status: archived ? 'active' : 'archived' }
+          }
+          await fetchInspectionTasks()
+        } else {
+          uni.showToast({ title: res.data?.message || res.data?.msg || '操作失败', icon: 'none' })
+        }
+      } catch (error) {
+        uni.showToast({ title: '网络错误，请稍后重试', icon: 'none' })
       }
-      await fetchInspectionTasks()
-    } else {
-      uni.showToast({ title: res.data?.message || res.data?.msg || '操作失败', icon: 'none' })
-    }
-  } catch (error) {
-    uni.showToast({ title: '网络错误，请稍后重试', icon: 'none' })
-  }
+    },
+  })
 }
 
 const saveEnterpriseInfo = () => {
@@ -1563,7 +1677,7 @@ const saveEnterpriseInfo = () => {
 }
 
 /** 创建新的检查任务，新上传图片会自动归档到该任务 */
-const startInspectionTask = async () => {
+const startInspectionTask = async (draft = {}) => {
   if (!currentEnterpriseId.value) {
     uni.showToast({ title: '请先在左侧选择管理员分配的企业', icon: 'none' })
     showSidebar.value = true
@@ -1577,10 +1691,10 @@ const startInspectionTask = async () => {
       method: 'POST',
       data: {
         enterprise_id: currentEnterpriseId.value,
-        inspection_date: toDateOnly(enterpriseForm.value.inspection_date),
-        location: enterpriseForm.value.address || enterpriseForm.value.region || '',
-        requirement: prompt.value || '现场安全检查',
-        remark: enterpriseForm.value.project_name || '',
+        inspection_date: toDateOnly(draft.inspection_date || enterpriseForm.value.inspection_date),
+        location: String(draft.location || '').trim(),
+        requirement: String(draft.requirement || '').trim(),
+        remark: String(draft.remark || '').trim(),
       },
     })
     if (res.data?.success) {
@@ -1592,6 +1706,8 @@ const startInspectionTask = async () => {
       prompt.value = ''
       selectedHazardIds.value = []
       hazardImageList.value = []
+          showEnterpriseModal.value = false
+      showTaskCreateDialog.value = false
       await fetchInspectionTasks()
       await fetchHazardImages()
       await fetchSessions()
@@ -1677,6 +1793,8 @@ const deleteSession = (sessionId) => {
   uni.showModal({
     title: '确认删除',
     content: '删除后无法找回对话内容',
+    confirmText: '确认删除',
+    cancelText: '取消',
     success: (res) => {
       if (res.confirm) {
         request({
@@ -1855,14 +1973,6 @@ const stopCurrentRequest = () => {
   uni.showToast({ title: '已停止', icon: 'none' })
 }
 
-// 多图分析选择：切换选中状态
-const toggleHazardSelect = (img) => {
-  if (!img?.id) return
-  const id = Number(img.id)
-  const idx = selectedHazardIds.value.indexOf(id)
-  if (idx >= 0) selectedHazardIds.value.splice(idx, 1)
-  else selectedHazardIds.value.push(id)
-}
 
 // 清空多图分析选择
 const clearSelectedHazards = () => {
@@ -1885,28 +1995,23 @@ const scrollToBottom = () => {
   })
 }
 
-const handlePickImage = () => {
-  if (!canUseCurrentTask.value || !currentInspectionTask.value?.id) {
-    uni.showToast({ title: currentInspectionTask.value ? '任务已归档，恢复后才能继续上传图片' : '请先选择企业并创建检查任务', icon: 'none' })
-    openEnterpriseModal()
+const toggleSidebarVisibility = () => {
+  const width = Number(uni.getSystemInfoSync().windowWidth || 0)
+  if (width <= 820) {
+    showSidebar.value = true
     return
   }
-  uni.chooseImage({
-    count: 9,
-    success: async (res) => {
-      const files = res.tempFilePaths || []
-      if (!files.length) return
-      hazardFailedPaths.value = []
-      const uploadedIds = await uploadHazardImages(files)
-      if (uploadedIds.length) {
-        selectedHazardIds.value = Array.from(new Set([
-          ...selectedHazardIds.value,
-          ...uploadedIds,
-        ]))
+  sidebarCollapsed.value = false
+}
 
-      }
-    }
-  })
+/** 输入区直接选择图片，上传成功后立即进入当前任务分析。 */
+const handlePickImage = () => {
+  if (loading.value || hazardUploading.value) return
+  if (!canUseCurrentTask.value || !currentInspectionTask.value?.id) {
+    uni.showToast({ title: currentInspectionTask.value ? '任务已归档，恢复后才能继续上传图片' : '请先选择企业并创建检查任务', icon: 'none' })
+    return
+  }
+  pickHazardImages()
 }
 
 const previewImage = (url) => {
@@ -2209,8 +2314,8 @@ const goToAdmin = () => {
 }
 
 .tree-task-item.active {
-  background: #e7f0ff;
-  border-color: #c8dcff;
+  background: #e7e7e9;
+  border-color: #d7d8db;
 }
 
 .tree-task-item.archived {
@@ -2239,8 +2344,8 @@ const goToAdmin = () => {
 }
 
 .item-active {
-  background-color: #e7f0ff;
-  color: #155ec5;
+  background-color: #e7e7e9;
+  color: #44464d;
 }
 
 .history-title {
@@ -2689,8 +2794,8 @@ const goToAdmin = () => {
 }
 
 .hazard-del {
-  color: #e05252;
-  background: #fff7f7;
+  color: #66686f;
+  background: #f0f0f1;
 }
 
 .confirm-mask {
@@ -2752,7 +2857,7 @@ const goToAdmin = () => {
 }
 
 .confirm-btn.danger {
-  background: #ff4d4f;
+  background: #55575e;
   color: #fff;
 }
 
@@ -2809,60 +2914,39 @@ const goToAdmin = () => {
 }
 
 .welcome-guide {
+  width: min(620px, calc(100% - 48px));
   display: flex;
   flex-direction: column;
-  align-items: center;
-  margin-top: 12vh;
-  padding: 0 24px;
-  text-align: center;
+  align-items: flex-start;
+  margin: 15vh auto 0;
+  padding: 0;
+  text-align: left;
+}
+
+.welcome-kicker {
+  display: inline-flex;
+  padding: 5px 9px;
+  border-radius: 4px;
+  background: #d9dade;
+  color: #191a23;
+  font-size: 11px;
+  font-weight: 700;
 }
 
 .welcome-title {
   max-width: 680px;
-  color: #202123;
-  font-size: 22px;
-  font-weight: 600;
-  margin-bottom: 24px;
-  line-height: 1.5;
+  margin-top: 16px;
+  color: #191a23;
+  font-size: 26px;
+  font-weight: 750;
+  line-height: 1.35;
 }
 
-.guide-cards {
-  display: flex;
-  gap: 10px;
-}
-
-.guide-card {
-  width: 210px;
-  min-height: 74px;
-  padding: 14px 16px;
-  background-color: #ffffff;
-  border: 1px solid #e5e7eb;
-  border-radius: 8px;
-  color: #404856;
-  cursor: pointer;
-  transition: background 0.2s;
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  gap: 6px;
-  text-align: left;
-  box-sizing: border-box;
-}
-
-.guide-card:hover {
-  background-color: #f7f8fa;
-}
-
-.guide-card-title {
-  color: #202123;
-  font-size: 15px;
-  font-weight: 600;
-}
-
-.guide-card-desc {
-  color: #758398;
+.welcome-description {
+  margin-top: 10px;
+  color: #676a73;
   font-size: 12px;
-  line-height: 1.5;
+  line-height: 1.7;
 }
 
 .message-wrapper {
@@ -3206,13 +3290,13 @@ const goToAdmin = () => {
   margin-bottom: 14px;
   padding: 14px;
   background: #f8fbff;
-  border: 1px solid #dbeafe;
+  border: 1px solid #e0e1e3;
   border-radius: 10px;
 }
 
 .assessment-panel.blocked {
-  background: #fff8eb;
-  border-color: #fed7aa;
+  background: #efeff0;
+  border-color: #d8d9dc;
 }
 
 .assessment-top {
@@ -3241,16 +3325,16 @@ const goToAdmin = () => {
 
 .assessment-status {
   padding: 5px 8px;
-  background: #e8f2ff;
-  color: #1677ff;
+  background: #e7e8ea;
+  color: #3f4147;
   font-weight: 700;
 }
 
 .assessment-status.scene-unrelated,
 .assessment-status.scene-non_business,
 .assessment-status.scene-irrelevant {
-  background: #fff1f0;
-  color: #d93025;
+  background: #e8e8ea;
+  color: #585a61;
 }
 
 .assessment-tags,
@@ -3280,7 +3364,7 @@ const goToAdmin = () => {
 }
 
 .assessment-notice {
-  color: #1d4ed8;
+  color: #404249;
 }
 
 .assessment-hint {
@@ -3288,22 +3372,22 @@ const goToAdmin = () => {
 }
 
 .assessment-block {
-  color: #b45309;
+  color: #62646b;
 }
 
 .confidence-high {
-  background: #eaf7ef;
-  color: #17835b;
+  background: #e5e6e8;
+  color: #3f4147;
 }
 
 .confidence-medium {
-  background: #fff7e8;
-  color: #b7791f;
+  background: #eeeeef;
+  color: #66686f;
 }
 
 .confidence-low {
-  background: #fff1f0;
-  color: #c2410c;
+  background: #e8e8ea;
+  color: #73757c;
 }
 
 .confidence-non_business {
@@ -3320,8 +3404,8 @@ const goToAdmin = () => {
 
 .rule-chip {
   padding: 6px 8px;
-  background: #eefbf4;
-  color: #17835b;
+  background: #eeeeef;
+  color: #3f4147;
 }
 .structured-result {
   background: #ffffff;
@@ -3695,13 +3779,6 @@ const goToAdmin = () => {
   .welcome-title {
     font-size: 18px;
   }
-  .guide-cards {
-    width: 100%;
-    flex-direction: column;
-  }
-  .guide-card {
-    width: 100%;
-  }
   .message-bubble {
     max-width: calc(100vw - 72px);
     font-size: 14px;
@@ -3974,7 +4051,7 @@ const goToAdmin = () => {
   gap: 10px;
 }
 .task-panel-link {
-  color: #2563eb;
+  color: #45474e;
   font-size: 12px;
   font-weight: 600;
 }
@@ -3991,16 +4068,16 @@ const goToAdmin = () => {
   line-height: 1.4;
 }
 .trust-chip.high {
-  background: #eaf7ef;
-  color: #17835b;
+  background: #e5e6e8;
+  color: #3f4147;
 }
 .trust-chip.medium {
-  background: #fff7e8;
-  color: #b7791f;
+  background: #eeeeef;
+  color: #66686f;
 }
 .trust-chip.low {
-  background: #fff1f0;
-  color: #c2410c;
+  background: #e8e8ea;
+  color: #73757c;
 }
 .input-wrapper.disabled {
   border-color: #e5e7eb;
@@ -4019,9 +4096,566 @@ const goToAdmin = () => {
     align-items: flex-start;
   }
 }
+
+/* 检查员工作区 2026 收口版：固定三段布局，避免历史内容挤压输入区。 */
+.app-container { background: #f2f4f6; color: #222831; }
+.main-content { min-width: 0; background: #f4f6f8; }
+.header { height: 64px; padding: 0 20px; background: #fff; border-bottom-color: #e1e5e9; }
+.header-context { min-width: 0; flex: 1; display: flex; flex-direction: column; justify-content: center; }
+.header-eyebrow { color: #7c8793; font-size: 10px; line-height: 1.4; }
+.header-title-row { min-width: 0; display: flex; align-items: center; gap: 8px; }
+.header-title { flex: initial; overflow: hidden; text-align: left; white-space: nowrap; text-overflow: ellipsis; font-size: 14px; }
+.header-status { padding: 2px 7px; border-radius: 4px; background: #e5e6e8; color: #505259; font-size: 9px; }
+.header-status.archived { background: #eeeef0; color: #737b85; }
+.header-btns { display: flex; align-items: center; gap: 7px; }
+.header-text-button, .header-icon-button { height: 32px; margin: 0; padding: 0 10px; border: 1px solid #d9dee4; border-radius: 6px; background: #fff; color: #4e5864; font-size: 11px; line-height: 30px; }
+.header-text-button::after, .header-icon-button::after { border: 0; }
+.header-icon-button { display: none; width: 34px; padding: 0; font-size: 16px; }
+.task-context-strip { min-height: 46px; display: flex; align-items: center; gap: 10px; padding: 7px 20px; border-bottom: 1px solid #e2e6ea; background: #fafbfb; box-sizing: border-box; }
+.task-context-strip.empty { background: #f0f0f1; }
+.task-context-strip.archived { background: #f3f3f4; }
+.context-indicator { width: 4px; height: 26px; flex: 0 0 4px; border-radius: 2px; background: #55575e; }
+.task-context-strip.empty .context-indicator { background: #85878e; }
+.task-context-strip.archived .context-indicator { background: #8a9199; }
+.context-copy { min-width: 0; flex: 1; display: flex; flex-direction: column; }
+.context-title { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 12px; font-weight: 650; }
+.context-description { margin-top: 2px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: #7c8792; font-size: 9px; }
+.context-trust { display: flex; align-items: center; gap: 4px; color: #7b8590; font-size: 9px; }
+.trust-dot { width: 6px; height: 6px; margin-left: 6px; border-radius: 50%; }
+.trust-dot.high { background: #44464d; }.trust-dot.medium { background: #83858c; }.trust-dot.low { background: #7d7f86; }
+.chat-flow-container { background: #f4f6f8; }
+.chat-flow { box-sizing: border-box; }
+.message-wrapper { max-width: 1040px; margin: 0 auto; padding: 14px 28px; }
+.message-user .message-bubble { max-width: 72%; border: 0; border-radius: 7px; background: #e5ebe8; box-shadow: none; }
+.message-ai .message-bubble { max-width: calc(100% - 44px); border: 1px solid #e0e4e8; border-radius: 7px; background: #fff; box-shadow: 0 1px 2px rgba(31, 38, 45, .04); }
+.report-bubble { width: 100%; padding: 0 !important; overflow: hidden; }
+.structured-result { padding: 0; }
+.struct-header { padding: 14px 16px; border-bottom: 1px solid #e6e9ed; background: #fafbfc; }
+.assessment-panel { margin: 14px 16px 8px; border: 1px solid #dde3e7; border-radius: 6px; background: #f8faf9; }
+.assessment-tags { gap: 6px; }
+.assessment-tag { border-radius: 4px; }
+.fact-chip, .rule-chip { border-radius: 4px; }
+.struct-list { display: grid; gap: 10px; padding: 8px 16px 14px; }
+.struct-card { margin: 0; overflow: hidden; border: 1px solid #dfe4e8; border-radius: 6px; background: #fff; }
+.struct-card-head { display: flex; align-items: center; gap: 11px; padding: 10px 12px; border-bottom: 1px solid #e6e9ed; background: #f8f9fa; }
+.struct-card-image { width: 72px; height: 54px; flex: 0 0 72px; border-radius: 5px; background: #e8ebee; }
+.struct-card-title-copy { min-width: 0; display: flex; flex-direction: column; gap: 5px; }
+.struct-heading { font-size: 13px; }
+.struct-item-tags { display: flex; flex-wrap: wrap; gap: 5px; }
+.item-tag { padding: 2px 6px; border-radius: 4px; background: #eceff2; color: #59636e; font-size: 9px; }
+.item-tag.confidence-high { background: #e3e4e6; color: #42444a; }
+.item-tag.confidence-medium { background: #e9e9eb; color: #5f6168; }
+.item-tag.confidence-low { background: #e7e7e9; color: #62646b; }
+.struct-card .struct-section { display: grid; grid-template-columns: 76px minmax(0, 1fr); gap: 10px; padding: 10px 12px; }
+.struct-card .struct-section + .struct-section { border-top: 1px solid #edf0f2; }
+.struct-label { color: #58626d; font-size: 10px; }
+.struct-value { color: #313942; font-size: 11px; line-height: 1.75; }
+.reference-panel.compact { margin: 0 16px 14px; border-radius: 6px; background: #fafafa; }
+.reference-panel.compact .reference-item { padding: 9px 11px; }
+.reference-panel.compact .reference-content { color: #69737e; font-size: 10px; line-height: 1.6; }
+.struct-actions { padding: 0 16px 14px; }
+.file-links { display: flex; gap: 8px; padding: 0 16px 16px; }
+.file-link { height: 32px; margin: 0; padding: 0 12px; border: 1px solid #cfd6dc; border-radius: 5px; background: #fff; color: #3d4954; font-size: 10px; line-height: 30px; }
+.file-link::after { border: 0; }
+.welcome-guide { max-width: 760px; margin: 12vh auto 0; }
+.welcome-title { font-size: 18px; }
+.input-container { flex: 0 0 auto; padding: 9px 24px 14px; background: linear-gradient(to bottom, rgba(244,246,248,0), #f4f6f8 20%); }
+.input-wrapper { width: min(920px, 100%); margin: 0 auto; padding: 8px 10px; border: 1px solid #ccd3d9; border-radius: 7px; background: #fff; box-shadow: 0 7px 22px rgba(25, 33, 41, .08); }
+.chat-input { min-height: 52px; max-height: 112px; padding: 5px 4px; font-size: 12px; line-height: 1.6; }
+.input-toolbar { margin-top: 5px; }
+.attachment-btn, .model-selector { height: 32px; border-radius: 5px; }
+.send-btn { width: 72px; height: 34px; border-radius: 5px; background: #303137; font-size: 11px; line-height: 34px; }
+.selected-preview { margin-bottom: 7px; }
+.selected-preview-item { min-width: 154px; border-radius: 5px; }
+.form-modal-mask.drawer-mask { align-items: stretch; justify-content: flex-end; padding: 0; background: rgba(22, 28, 34, .32); }
+.form-modal-content.drawer-panel { width: min(620px, 92vw); max-width: none; height: 100vh; max-height: none; border-radius: 0; box-shadow: -12px 0 34px rgba(20, 28, 36, .14); }
+.form-header { min-height: 62px; padding: 0 18px; }
+.drawer-close { width: 32px; height: 32px; margin: 0 0 0 auto; padding: 0; border: 0; border-radius: 6px; background: #eff1f3; color: #5e6873; line-height: 32px; }
+.drawer-close::after { border: 0; }
+.drawer-subtitle { display: block; margin-top: 3px; color: #808a95; font-size: 10px; }
+.drawer-intro { margin: 14px 16px 0; padding: 10px 12px; border-left: 3px solid #66686f; background: #eeeeef; color: #65706c; font-size: 10px; line-height: 1.6; }
+.form-body { padding-bottom: 18px; }
+.form-section { margin: 14px 16px 0; border-radius: 6px; }
+.picker-container[disabled], .item-input[disabled], .item-textarea[disabled] { opacity: 1; color: #303840; background: #f8f9fa; }
+.image-drawer { width: min(760px, 94vw) !important; }
+.hazard-toolbar { padding: 12px 16px; }
+.hazard-body { padding: 0 16px 18px; }
+.hazard-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.hazard-item { border-radius: 6px; }
+.hazard-select { width: 22px; height: 22px; }
+.mobile-sidebar-backdrop { display: none; }
+.sidebar-mask { display: none !important; }
+.admin-session-sidebar { width: 250px; flex: 0 0 250px; display: flex; flex-direction: column; padding: 14px; border-right: 1px solid #e0e4e8; background: #f5f6f8; box-sizing: border-box; }
+.admin-session-brand { margin-bottom: 12px; font-size: 15px; font-weight: 700; }
+.admin-new-chat { width: 100%; height: 36px; margin: 0 0 10px; border: 1px solid #d7dce2; border-radius: 6px; background: #fff; font-size: 11px; line-height: 36px; }
+.admin-session-list { min-height: 0; flex: 1; }
+.admin-session-item { display: flex; justify-content: space-between; gap: 8px; padding: 9px 7px; border-radius: 5px; color: #4d5762; font-size: 10px; }
+
+@media (max-width: 820px) {
+  .mobile-sidebar-backdrop { position: fixed; inset: 0; z-index: 4100; display: block; background: rgba(21, 27, 33, .34); }
+  .header { height: 58px; padding: 0 12px; }
+  .header-icon-button { display: block; margin-right: 9px; }
+  .header-btns .header-text-button:first-child { display: none; }
+  .task-context-strip { padding: 7px 12px; }
+  .context-trust { display: none; }
+  .message-wrapper { padding: 10px 12px; }
+  .message-user .message-bubble { max-width: 86%; }
+  .message-ai { gap: 6px; }
+  .ai-avatar { width: 26px; height: 26px; flex: 0 0 26px; }
+  .message-ai .message-bubble { max-width: calc(100% - 32px); }
+  .input-container { padding: 7px 9px 9px; }
+  .input-wrapper { width: 100%; }
+  .model-code-text { display: none; }
+  .struct-card .struct-section { grid-template-columns: 1fr; gap: 5px; }
+  .hazard-grid { grid-template-columns: 1fr; }
+}
+
+/* Positivus 参考主题：保留业务密度，用高对比和荧光绿建立清晰层级。 */
+.app-container { background: #f3f3f3; color: #191a23; }
+.main-content, .chat-flow-container { background: #f3f3f3; }
+.header { height: 70px; padding: 0 24px; border-bottom: 2px solid #191a23; background: #fff; }
+.header-eyebrow { color: #6b6d75; font-size: 10px; font-weight: 600; }
+.header-title { color: #191a23; font-size: 17px; font-weight: 750; }
+.header-status { border: 1px solid #191a23; border-radius: 4px; background: #d9dade; color: #191a23; font-weight: 700; }
+.header-status.archived { background: #e8e8e8; color: #555861; }
+.header-text-button, .header-icon-button { border: 1.5px solid #191a23; border-radius: 6px; background: #fff; color: #191a23; font-weight: 650; }
+.header-text-button:hover, .header-icon-button:hover { background: #d9dade; }
+.task-context-strip { min-height: 54px; padding: 8px 24px; border-bottom: 1.5px solid #191a23; background: #fff; }
+.task-context-strip.empty { background: #ededee; }
+.task-context-strip.archived { background: #ededed; }
+.context-indicator { width: 7px; height: 30px; flex-basis: 7px; border: 1px solid #191a23; border-radius: 2px; background: #d9dade; }
+.task-context-strip.empty .context-indicator { background: #d5d6d9; }
+.task-context-strip.archived .context-indicator { background: #b8bbc1; }
+.context-title { color: #191a23; font-size: 13px; font-weight: 750; }
+.context-description { color: #696c74; font-size: 10px; }
+.context-trust { color: #555861; font-weight: 600; }
+.message-user .message-bubble { border: 1.5px solid #191a23; background: #d9dade; color: #191a23; }
+.message-ai .message-bubble { border: 1.5px solid #191a23; background: #fff; box-shadow: 3px 3px 0 rgba(25, 26, 35, .14); }
+.ai-avatar, .user-avatar-mini { border: 1px solid #191a23; border-radius: 6px; background: #191a23; color: #fff; }
+.struct-header { border-bottom: 1.5px solid #191a23; background: #191a23; color: #fff; }
+.struct-title, .struct-subtitle { color: #fff; }
+.assessment-panel { border: 1.5px solid #191a23; background: #ededee; }
+.struct-card { border: 1.5px solid #191a23; }
+.struct-card-head { border-bottom: 1px solid #191a23; background: #f3f3f3; }
+.struct-card-image { border: 1px solid #191a23; }
+.struct-card .struct-section + .struct-section { border-top-color: #d5d5d5; }
+.reference-panel.compact { border: 1px solid #191a23; background: #f3f3f3; }
+.file-link, .mini-btn { border-color: #191a23; color: #191a23; }
+.save-btn { border: 1px solid #191a23; background: #d9dade; color: #191a23; }
+.input-container { padding: 12px 24px 18px; background: #f3f3f3; }
+.input-wrapper { border: 1.5px solid #191a23; border-radius: 8px; box-shadow: 5px 5px 0 #191a23; }
+.input-wrapper.disabled { border-color: #a8a8ab; background: #fafafa; box-shadow: 4px 4px 0 #d4d4d6; }
+.chat-input { color: #191a23; }
+.attachment-btn, .model-selector { border: 1px solid #191a23; background: #fff; color: #191a23; }
+.attachment-btn:hover, .model-selector:hover { background: #e2e3e5; }
+.send-btn { border: 1px solid #191a23; background: #d9dade; color: #191a23; font-weight: 750; }
+.send-btn[disabled] { border-color: #b8b8bb; background: #e7e7e8; color: #8a8b91; }
+.selected-preview-item { border: 1px solid #191a23; background: #ededee; }
+.drawer-intro { border-left-color: #191a23; background: #e4e5e7; color: #383a41; }
+
+@media (max-width: 820px) {
+  .header { height: 60px; padding: 0 12px; }
+  .task-context-strip { padding: 7px 12px; }
+  .welcome-guide { width: calc(100% - 36px); margin-top: 12vh; }
+  .welcome-title { font-size: 22px; }
+  .input-container { padding: 8px 10px 12px; }
+  .input-wrapper { box-shadow: 3px 3px 0 #191a23; }
+}
+
+/* Horizon AI 参考布局：黑白灰分区、统一对话宽度和清晰输入层。 */
+.app-container { background: #e9eaec; color: #202126; }
+.main-content { background: #f5f5f6; }
+.header { height: 68px; border-bottom: 1px solid #d5d6d9; background: #fff; }
+.header-eyebrow { color: #85878e; }
+.header-title { color: #25262b; font-size: 16px; }
+.header-status, .header-status.archived { border-color: #b9bbc0; background: #e3e4e6; color: #45474e; }
+.header-text-button, .header-icon-button { border-color: #c6c8cc; background: #f8f8f9; color: #35363c; }
+.header-text-button:hover, .header-icon-button:hover { background: #e3e4e6; }
+.task-context-strip, .task-context-strip.empty, .task-context-strip.archived { border-bottom-color: #d2d3d6; background: #ececef; }
+.context-indicator, .task-context-strip.empty .context-indicator, .task-context-strip.archived .context-indicator { border-color: #777980; background: #a7a9ae; }
+.context-title { color: #303137; }
+.trust-dot.high { background: #34353b; }
+.trust-dot.medium { background: #7b7d84; }
+.trust-dot.low { background: #b9bbc0; }
+.chat-flow-container { background: #f5f5f6; }
+.message-wrapper { max-width: 940px; padding: 18px 22px; }
+.message-user { justify-content: flex-end; gap: 10px; }
+.message-user .message-bubble { max-width: 70%; border-color: #c5c7cb; background: #e2e3e5; color: #25262b; box-shadow: none; }
+.message-ai { align-items: flex-start; gap: 10px; }
+.message-ai .message-bubble { max-width: calc(100% - 44px); border-color: #c4c6ca; background: #fff; box-shadow: 4px 5px 0 rgba(35, 36, 41, .12); }
+.ai-avatar, .user-avatar-mini { border-color: #2d2e33; background: #2d2e33; }
+.struct-header { border-bottom-color: #3c3d43; background: #303137; }
+.assessment-panel { border-color: #bfc1c5; background: #ededee; }
+.assessment-panel.blocked { background: #e4e4e6; }
+.assessment-tag, .fact-chip, .rule-chip, .item-tag { border-color: #c7c8cc; background: #e1e2e4; color: #3e4046; }
+.confidence-high, .confidence-medium, .confidence-low,
+.item-tag.confidence-high, .item-tag.confidence-medium, .item-tag.confidence-low { background: #dedfe1; color: #383a40; }
+.struct-card { border-color: #c1c3c7; }
+.struct-card-head { border-bottom-color: #c9cacf; background: #ececef; }
+.reference-panel.compact { border-color: #c5c7ca; background: #eeeeef; }
+.struct-actions { justify-content: flex-end; gap: 8px; }
+.struct-actions .mini-btn { margin: 0; }
+.save-btn { border-color: #2d2e33; background: #2d2e33; color: #fff; }
+.file-links { justify-content: flex-end; }
+.input-container { padding: 12px 24px 18px; background: #f5f5f6; }
+.input-wrapper { width: min(900px, 100%); border-color: #b8bac0; background: #fff; box-shadow: 6px 7px 0 rgba(37, 38, 43, .22); }
+.input-wrapper.disabled { border-color: #d0d1d4; background: #f2f2f3; box-shadow: 4px 5px 0 rgba(80, 81, 87, .12); }
+.attachment-btn, .model-selector { border-color: #bfc1c5; background: #eeeeef; color: #34353a; }
+.attachment-btn:hover, .model-selector:hover { background: #dedfe1; }
+.send-btn { min-width: 72px; border-color: #2b2c31; background: #2b2c31; color: #fff; }
+.send-btn[disabled] { border-color: #c7c8cc; background: #dfe0e2; color: #92949a; }
+.selected-preview-item { border-color: #c2c4c8; background: #ededee; }
+.welcome-kicker { background: #d9dade; color: #33343a; }
+.welcome-title { color: #292a2f; }
+.drawer-intro { border-left-color: #76787f; background: #e4e5e7; color: #4e5057; }
+
+@media (max-width: 820px) {
+  .message-wrapper { padding: 12px 10px; }
+  .message-user .message-bubble { max-width: 84%; }
+  .input-container { padding: 8px 9px 10px; }
+  .input-wrapper { box-shadow: 3px 4px 0 rgba(37, 38, 43, .2); }
+}
+
+/* Horizon AI 配色：中性工作底色搭配克制的紫色与青绿色强调。 */
+.app-container { background: #eef1f7; color: #25262d; }
+.main-content, .chat-flow-container { background: #f7f8fc; }
+.header { border-bottom-color: #e3e5ee; background: #fff; }
+.header-eyebrow { color: #9295a2; }
+.header-title { color: #25262d; }
+.header-status { border-color: #dcd7ff; background: #f0eeff; color: #5d4ed1; }
+.header-status.archived { border-color: #d9dbe3; background: #eff0f3; color: #777a84; }
+.header-text-button, .header-icon-button { border-color: #e0e2eb; background: #f8f9fc; color: #434550; }
+.header-text-button:hover, .header-icon-button:hover { border-color: #cfc9ff; background: #f0eeff; color: #5d4ed1; }
+.task-context-strip, .task-context-strip.empty, .task-context-strip.archived { border-bottom-color: #e2e4ed; background: #f3f4f9; }
+.context-indicator, .task-context-strip.empty .context-indicator { border-color: #6b5ce7; background: #6b5ce7; }
+.task-context-strip.archived .context-indicator { border-color: #a7a9b2; background: #a7a9b2; }
+.context-title { color: #30313a; }
+.context-description, .context-trust { color: #858893; }
+.trust-dot.high { background: #20b8a7; }
+.trust-dot.medium { background: #6b5ce7; }
+.trust-dot.low { background: #aeb1ba; }
+.message-user .message-bubble { border-color: #d9d4ff; background: #f0eeff; color: #302d54; }
+.message-ai .message-bubble { border-color: #e3e5ee; background: #fff; box-shadow: 0 10px 26px rgba(63, 59, 112, .09); }
+.ai-avatar { border-color: #6b5ce7; background: #6b5ce7; box-shadow: 0 5px 12px rgba(107, 92, 231, .22); }
+.user-avatar-mini { border-color: #50525d; background: #50525d; }
+.struct-header { border-bottom-color: #e5e6ee; border-left: 4px solid #6b5ce7; background: #fff; }
+.struct-title { color: #2f3040; }
+.struct-subtitle { color: #8e90a0; }
+.assessment-panel { border-color: #dfdcfa; background: #f8f7ff; }
+.assessment-panel.blocked { border-color: #e1e2e8; background: #f3f4f6; }
+.assessment-tag, .fact-chip, .rule-chip, .item-tag { border-color: #e2e3eb; background: #f0f1f5; color: #555864; }
+.confidence-high, .item-tag.confidence-high { border-color: #cbece7; background: #eaf8f5; color: #168b7e; }
+.confidence-medium, .item-tag.confidence-medium { border-color: #dcd7ff; background: #f0eeff; color: #5d4ed1; }
+.confidence-low, .item-tag.confidence-low { border-color: #e1e2e7; background: #f1f2f4; color: #777a84; }
+.struct-card { border-color: #e2e4ec; background: #fff; box-shadow: 0 5px 16px rgba(63, 59, 112, .06); }
+.struct-card-head { border-bottom-color: #e5e6ee; background: #f7f8fc; }
+.struct-card-image { border-color: #dedfeb; }
+.struct-card .struct-section + .struct-section { border-top-color: #ececf2; }
+.reference-panel.compact { border-color: #e2e3eb; background: #f6f7fa; }
+.reference-keyword { color: #6b5ce7; }
+.edit-btn, .struct-cancel-btn, .file-link { border-color: #dedfe8; background: #f7f8fb; color: #555762; }
+.save-btn { border-color: #6b5ce7; background: #6b5ce7; color: #fff; box-shadow: 0 5px 12px rgba(107, 92, 231, .2); }
+.input-container { background: #f7f8fc; }
+.input-wrapper { border-color: #e0e2eb; background: #fff; box-shadow: 0 12px 30px rgba(63, 59, 112, .12); }
+.input-wrapper.disabled { border-color: #e5e6ec; background: #f7f8fa; box-shadow: 0 8px 20px rgba(78, 80, 94, .08); }
+.attachment-btn, .model-selector { border-color: #e0e1ea; background: #f6f7fb; color: #484a55; }
+.attachment-btn:hover, .model-selector:hover { border-color: #d2cdff; background: #f0eeff; color: #5d4ed1; }
+.model-arrow { color: #6b5ce7; }
+.send-btn { border-color: #6b5ce7; background: #6b5ce7; color: #fff; box-shadow: 0 5px 12px rgba(107, 92, 231, .22); }
+.send-btn[disabled] { border-color: #dcdee6; background: #e8e9ee; color: #a2a4ad; box-shadow: none; }
+.selected-preview-item { border-color: #dedbea; background: #f6f4ff; }
+.welcome-kicker { background: #ece9ff; color: #5d4ed1; }
+.welcome-title { color: #2e2f3a; }
+.welcome-description { color: #858793; }
+.drawer-intro { border-left-color: #6b5ce7; background: #f0eeff; color: #5a586b; }
+
+/* 对话排版收口：普通问答更轻，结构化报告保持完整宽度。 */
+.header { padding: 0 22px; }
+.task-context-strip { padding: 8px 22px; }
+.message-wrapper { max-width: 900px; padding: 20px 20px; animation: message-rise .24s ease-out both; }
+.message-ai .message-bubble:not(.report-bubble) { max-width: 78%; }
+.message-user .message-bubble { max-width: 64%; }
+.report-bubble { max-width: 100% !important; }
+.struct-list { gap: 14px; padding: 12px 18px 16px; }
+.struct-card .struct-section { padding: 12px 14px; }
+.reference-panel.compact { margin: 2px 18px 16px; }
+.struct-actions { padding: 0 18px 16px; }
+.input-wrapper { width: min(880px, 100%); transition: border-color .18s ease, box-shadow .18s ease, transform .18s ease; }
+.input-wrapper:focus-within { border-color: #c9c3ff; box-shadow: 0 15px 34px rgba(83, 73, 164, .16); transform: translateY(-1px); }
+.header-text-button, .header-icon-button, .attachment-btn, .model-selector, .send-btn, .mini-btn, .file-link { transition: border-color .16s ease, background-color .16s ease, color .16s ease, box-shadow .16s ease, transform .16s ease; }
+.header-text-button:hover, .attachment-btn:hover, .model-selector:hover, .mini-btn:hover, .file-link:hover { transform: translateY(-1px); }
+.send-btn:hover:not([disabled]), .save-btn:hover:not([disabled]) { background: #594bd3; box-shadow: 0 7px 16px rgba(89, 75, 211, .28); transform: translateY(-1px); }
+.send-btn:active:not([disabled]), .save-btn:active:not([disabled]) { transform: translateY(0); }
+.struct-card { transition: border-color .18s ease, box-shadow .18s ease, transform .18s ease; }
+.struct-card:hover { border-color: #d7d3f4; box-shadow: 0 9px 22px rgba(63, 59, 112, .1); transform: translateY(-1px); }
+.welcome-guide { animation: welcome-rise .32s ease-out both; }
+.thinking-dot { animation: thinking-pulse 1.1s ease-in-out infinite; }
+.form-modal-content.drawer-panel { animation: drawer-enter .22s ease-out both; }
+
+@keyframes message-rise {
+  from { opacity: 0; transform: translateY(7px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes welcome-rise {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes thinking-pulse {
+  0%, 100% { opacity: .4; transform: scale(.88); }
+  50% { opacity: 1; transform: scale(1); }
+}
+@keyframes drawer-enter {
+  from { opacity: .65; transform: translateX(18px); }
+  to { opacity: 1; transform: translateX(0); }
+}
+
+@media (max-width: 820px) {
+  .header { padding: 0 12px; }
+  .task-context-strip { padding: 7px 12px; }
+  .message-wrapper { padding: 13px 10px; }
+  .message-ai .message-bubble:not(.report-bubble) { max-width: calc(100% - 32px); }
+  .message-user .message-bubble { max-width: 84%; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .message-wrapper, .welcome-guide, .thinking-dot, .form-modal-content.drawer-panel { animation: none; }
+  .input-wrapper, .struct-card, .send-btn, .mini-btn, .header-text-button { transition: none; }
+}
+
+
+/* 2026-07 对话工作台布局重构：统一内容画布、结果卡片与底部编辑器。 */
+.message-wrapper { max-width: 880px; padding: 18px 24px; }
+.message-ai .message-bubble.report-bubble { width: calc(100% - 42px); max-width: calc(100% - 42px) !important; }
+.structured-result { width: 100%; }
+.struct-header { min-height: 52px; padding: 0 18px; border-left-width: 3px; box-sizing: border-box; }
+.assessment-panel { margin: 12px 14px 4px; padding: 12px 14px; }
+.assessment-tags, .fact-row, .rule-row { margin-top: 8px; gap: 5px; }
+.assessment-reason, .assessment-block, .assessment-notice, .assessment-hint { margin-top: 8px; }
+.struct-list { display: flex; padding: 10px 14px 14px; gap: 10px; }
+.single-result-card { margin: 10px 14px 14px; padding: 0; overflow: hidden; border: 1px solid #e2e4ec; border-radius: 7px; background: #fff; box-shadow: 0 4px 14px rgba(63, 59, 112, .05); }
+.single-result-card .struct-section,
+.struct-card .struct-section { display: block; padding: 11px 13px; background: #fff; }
+.single-result-card .struct-section + .struct-section,
+.struct-card .struct-section + .struct-section { margin-top: 0; border-top: 1px solid #ececf2; }
+.struct-label { margin-bottom: 5px; color: #777a86; font-size: 10px; font-weight: 650; }
+.struct-value { color: #353743; font-size: 12px; line-height: 1.7; }
+.struct-card { border-radius: 7px; box-shadow: 0 4px 14px rgba(63, 59, 112, .05); }
+.struct-card-head { min-height: 58px; padding: 8px 12px; }
+.struct-card-image { width: 64px; height: 46px; flex-basis: 64px; }
+.reference-panel.compact { margin: 0 14px 12px; }
+.struct-actions { padding: 0 14px 14px; }
+.file-links { padding: 0 14px 14px; }
+
+.input-container { padding: 10px 22px 16px; }
+.input-wrapper { width: min(860px, 100%); padding: 9px 10px 8px; border-radius: 8px; }
+.composer-main { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 10px; }
+.composer-main .chat-input { min-height: 58px; height: 58px; max-height: 118px; padding: 8px 6px; }
+.composer-toolbar { min-height: 38px; display: flex; align-items: center; justify-content: space-between; gap: 10px; padding-top: 7px; border-top: 1px solid #eff0f5; }
+.composer-tools { min-width: 0; display: flex; align-items: center; gap: 7px; }
+.attachment-btn { min-width: auto; height: 30px; padding: 0 9px; gap: 4px; border-radius: 6px; }
+.tool-icon { font-size: 15px; line-height: 1; }
+.model-picker { min-width: 0; }
+.model-selector { width: auto; min-width: 164px; max-width: 250px; height: 30px; padding: 0 9px; justify-content: flex-start; gap: 6px; border-radius: 6px; }
+.model-prefix { flex-shrink: 0; color: #9698a2; font-size: 10px; }
+.model-name-text { flex: 1; font-size: 11px; }
+.model-arrow { margin-left: auto; color: #777986; font-size: 12px; }
+.send-btn { width: 76px; height: 38px; margin: 0; padding: 0 12px; gap: 5px; align-self: end; border-radius: 7px; line-height: 38px; }
+.send-btn::after { border: 0; }
+.send-icon { font-size: 14px; font-weight: 800; }
+.send-label { font-size: 11px; }
+.selection-summary { display: flex; align-items: center; gap: 8px; color: #888b96; font-size: 10px; white-space: nowrap; }
+.selected-preview { margin: 0 0 8px; }
+.selected-preview-row { gap: 7px; }
+.selected-preview-item { min-width: 138px; height: 48px; padding: 4px 24px 4px 4px; }
+.selected-preview-image { width: 40px; height: 40px; }
+.selected-preview-name { max-width: 76px; }
+
+@media (max-width: 820px) {
+  .message-wrapper { padding: 12px 10px; }
+  .message-ai .message-bubble.report-bubble { width: calc(100% - 32px); max-width: calc(100% - 32px) !important; }
+  .input-container { padding: 7px 8px 9px; }
+  .input-wrapper { padding: 8px; }
+  .composer-main { gap: 7px; }
+  .composer-main .chat-input { min-height: 52px; height: 52px; }
+  .composer-toolbar { align-items: flex-start; }
+  .composer-tools { flex: 1; }
+  .model-selector { min-width: 0; max-width: 178px; }
+  .model-prefix { display: none; }
+  .selection-summary { display: none; }
+  .send-btn { width: 40px; padding: 0; }
+  .send-label { display: none; }
+  .single-result-card { margin: 9px 10px 12px; }
+  .struct-list { padding: 9px 10px 12px; }
+  .assessment-panel { margin: 10px 10px 3px; }
+  .reference-panel.compact { margin: 0 10px 12px; }
+}
+
+
+
+/* 企业只读抽屉采用等宽字段栅格，标签置顶，消除横向挤压和基线错位。 */
+.form-modal-content.drawer-panel { width: min(680px, 94vw); }
+.form-body { padding: 0 18px 20px; }
+.drawer-intro { margin: 16px 0 0; }
+.form-section { max-width: none; margin: 14px 0 0; padding: 14px 16px 16px; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 14px; row-gap: 12px; }
+.form-section-title { padding: 0 0 2px; }
+.form-section-title text:first-child { font-size: 14px; }
+.form-section-title text:last-child { margin-top: 3px; font-size: 10px; }
+.form-item { min-height: 0; padding: 0; display: flex; flex-direction: column; align-items: stretch; border-bottom: 0; }
+.form-item .item-label { width: 100%; min-height: 18px; margin: 0 0 6px; color: #6e717d; font-size: 10px; }
+.form-item .required { margin-right: 3px; font-size: 11px; }
+.form-item .item-input,
+.form-item .picker-container,
+.form-item .picker-value { width: 100%; min-width: 0; box-sizing: border-box; }
+.form-item .item-input,
+.form-item .picker-value { height: 38px; padding: 0 10px; display: flex; align-items: center; border: 1px solid #e1e3eb; border-radius: 6px; background: #f8f9fc; color: #3d3f49; font-size: 11px; text-align: left; }
+.form-item .picker-container { display: block; }
+.form-item-vertical { grid-column: 1 / -1; }
+.form-item-vertical .item-textarea { width: 100%; height: 84px; padding: 10px; border-color: #e1e3eb; background: #f8f9fc; font-size: 11px; }
+
+@media (max-width: 620px) {
+  .form-modal-content.drawer-panel { width: 100vw; }
+  .form-body { padding: 0 12px 16px; }
+  .form-section { grid-template-columns: 1fr; padding: 13px; }
+  .form-item-vertical { grid-column: auto; }
+}
+
+
+
+/* 柔和 AI 工作台视觉：以中性渐变、克制阴影和统一圆角提升层次。 */
+.app-container, .main-content, .chat-flow-container { background: linear-gradient(145deg, #f9faff 0%, #f3f5fa 46%, #f7f8fc 100%); }
+.header { position: relative; z-index: 3; border-bottom: 0; box-shadow: 0 5px 18px rgba(54, 54, 89, .06); }
+.task-context-strip { position: relative; z-index: 2; border-bottom: 0; box-shadow: 0 3px 12px rgba(54, 54, 89, .04); }
+.header-account { min-width: 0; height: 42px; display: flex; align-items: center; gap: 8px; padding: 0 5px 0 6px; border: 1px solid #e5e6ef; border-radius: 8px; background: linear-gradient(135deg, #fff 0%, #f7f7fc 100%); box-shadow: 0 5px 15px rgba(64, 61, 112, .07); }
+.header-account-avatar { width: 30px; height: 30px; flex: 0 0 30px; display: flex; align-items: center; justify-content: center; border-radius: 7px; background: linear-gradient(145deg, #7566ed, #5d4ed1); color: #fff; font-size: 11px; font-weight: 700; box-shadow: 0 4px 10px rgba(107, 92, 231, .2); }
+.header-account-copy { min-width: 0; display: flex; flex-direction: column; }
+.header-account-name { max-width: 96px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: #34353e; font-size: 10px; font-weight: 650; }
+.header-account-role { margin-top: 2px; color: #9698a2; font-size: 8px; }
+.header-account-logout { height: 28px; margin: 0; padding: 0 8px; border: 0; border-radius: 6px; background: transparent; color: #7f818c; font-size: 9px; line-height: 28px; }
+.header-account-logout::after { border: 0; }
+.header-account-logout:hover { background: #eeecff; color: #5d4ed1; }
+.message-user .message-bubble,
+.message-ai .message-bubble,
+.struct-card,
+.single-result-card,
+.reference-panel.compact { border-radius: 8px; }
+.message-ai .message-bubble { box-shadow: 0 12px 30px rgba(59, 57, 96, .09), 0 2px 6px rgba(59, 57, 96, .04); }
+.message-user .message-bubble { box-shadow: 0 7px 18px rgba(91, 79, 178, .09); }
+.struct-card, .single-result-card { box-shadow: 0 7px 20px rgba(63, 59, 112, .07); }
+.struct-card-head { background: linear-gradient(135deg, #fafaff 0%, #f4f5fb 100%); }
+.assessment-panel { border-radius: 8px; background: linear-gradient(135deg, #faf9ff 0%, #f6f7fc 100%); }
+
+/* 发送按钮绝对贴靠编辑器右下角，规避各端 button 默认外边距。 */
+.composer-main { position: relative; display: block; }
+.composer-main .chat-input { width: 100%; padding: 8px 92px 8px 7px; }
+.composer-main .send-btn { position: absolute; right: 2px; bottom: 4px; z-index: 2; margin: 0 !important; }
+.input-wrapper { border-color: rgba(214, 216, 231, .92); background: linear-gradient(145deg, #fff 0%, #fbfbfe 100%); box-shadow: 0 16px 38px rgba(62, 59, 105, .12), 0 3px 8px rgba(62, 59, 105, .05); }
+.input-wrapper:focus-within { box-shadow: 0 18px 42px rgba(83, 73, 164, .16), 0 3px 8px rgba(62, 59, 105, .06); }
+.composer-toolbar { border-top-color: #f0f0f6; }
+.attachment-btn, .model-selector { background: linear-gradient(145deg, #fafafe 0%, #f2f3f8 100%); box-shadow: 0 2px 7px rgba(63, 59, 112, .04); }
+.send-btn { background: linear-gradient(145deg, #7566ed, #5c4dd3); box-shadow: 0 7px 16px rgba(107, 92, 231, .24); }
+.selected-preview-item { border-radius: 7px; background: linear-gradient(135deg, #faf9ff, #f2f1fb); box-shadow: 0 4px 12px rgba(63, 59, 112, .06); }
+.form-modal-content.drawer-panel, .form-section { box-shadow: 0 12px 32px rgba(55, 55, 88, .08); }
+.form-section { border-radius: 8px; background: linear-gradient(145deg, #fff 0%, #fbfbfd 100%); }
+
+@media (max-width: 820px) {
+  .header-account-copy, .header-account-logout { display: none; }
+  .header-account { height: 36px; padding: 0 3px; }
+  .header-account-avatar { width: 28px; height: 28px; flex-basis: 28px; }
+  .composer-main .chat-input { padding-right: 52px; }
+}
+
+
+
+/* 普通 AI 回复使用 Markdown 排版，不再显示原始井号、星号和分隔符。 */
+.message-markdown { display: block; color: #383a44; font-size: 13px; line-height: 1.75; overflow-wrap: anywhere; word-break: break-word; }
+/* #ifdef H5 */
+.message-markdown :deep(p) { margin: 0 0 10px; }
+.message-markdown :deep(p:last-child) { margin-bottom: 0; }
+.message-markdown :deep(h1),
+.message-markdown :deep(h2),
+.message-markdown :deep(h3),
+.message-markdown :deep(h4) { margin: 16px 0 7px; color: #292a33; line-height: 1.4; font-weight: 700; }
+.message-markdown :deep(h1) { font-size: 18px; }
+.message-markdown :deep(h2) { font-size: 16px; }
+.message-markdown :deep(h3), .message-markdown :deep(h4) { font-size: 14px; }
+.message-markdown :deep(ul), .message-markdown :deep(ol) { margin: 7px 0 11px; padding-left: 22px; }
+.message-markdown :deep(li) { margin: 4px 0; }
+.message-markdown :deep(strong) { color: #2f3040; font-weight: 700; }
+.message-markdown :deep(blockquote) { margin: 10px 0; padding: 8px 11px; border-left: 3px solid #8b7ff0; border-radius: 0 6px 6px 0; background: #f5f3ff; color: #5c5d69; }
+.message-markdown :deep(code) { padding: 2px 5px; border-radius: 4px; background: #f0f1f5; color: #5650a8; font-size: 12px; }
+.message-markdown :deep(pre) { margin: 10px 0; padding: 11px; overflow-x: auto; border-radius: 7px; background: #292a32; color: #f5f5f8; }
+.message-markdown :deep(pre code) { padding: 0; background: transparent; color: inherit; }
+.message-markdown :deep(hr) { height: 1px; margin: 14px 0; border: 0; background: #e5e6ee; }
+.message-markdown :deep(a) { color: #5d4ed1; text-decoration: underline; }
+/* #endif */
+
+/* 企业档案改为居中模态卡片，避免信息贴在左侧形成第二个侧栏。 */
+.form-modal-mask.drawer-mask { align-items: center; justify-content: center; padding: 24px; }
+.form-modal-content.drawer-panel { width: min(780px, calc(100vw - 48px)); height: min(760px, 86vh); border-radius: 8px; box-shadow: 0 28px 80px rgba(44, 43, 72, .22); animation: enterprise-modal-in .2s ease-out both; }
+
+@keyframes enterprise-modal-in {
+  from { opacity: .7; transform: translateY(10px) scale(.985); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+@media (max-width: 620px) {
+  .form-modal-mask.drawer-mask { align-items: stretch; padding: 0; }
+  .form-modal-content.drawer-panel { width: 100vw; height: 100vh; border-radius: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .form-modal-content.drawer-panel { animation: none; }
+}
+
+
+/* 匹配说明与来源追踪界面。 */
+.assessment-detail-button { height: 28px; margin: 9px 0 0; padding: 0 9px; border: 1px solid #dcd8ff; border-radius: 6px; background: #f3f1ff; color: #5d4ed1; font-size: 10px; line-height: 26px; }
+.assessment-detail-button::after { border: 0; }
+.report-draft-section { background: #faf9ff !important; }
+.result-source-footer { display: flex; flex-wrap: wrap; gap: 7px 12px; padding: 8px 13px; border-top: 1px solid #ececf2; background: #f7f8fb; color: #858793; font-size: 9px; }
+.reference-applicability { margin-top: 6px; display: flex; flex-direction: column; gap: 3px; color: #777a85; font-size: 9px; }
+.reference-applicability text:first-child { color: #5d4ed1; font-weight: 650; }
+
+.decision-guide-mask { position: fixed; inset: 0; z-index: 5200; display: flex; align-items: center; justify-content: center; padding: 22px; background: rgba(34, 35, 48, .38); box-sizing: border-box; }
+.decision-guide-panel { width: min(820px, 100%); height: min(780px, 90vh); display: flex; flex-direction: column; overflow: hidden; border: 1px solid #e2e3ec; border-radius: 8px; background: #fff; box-shadow: 0 28px 80px rgba(43, 41, 79, .22); animation: enterprise-modal-in .2s ease-out both; }
+.decision-guide-header { min-height: 66px; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 0 18px; border-bottom: 1px solid #e8e9f0; background: linear-gradient(135deg, #fff, #f8f8fd); }
+.decision-guide-title, .decision-guide-subtitle { display: block; }
+.decision-guide-title { color: #292a33; font-size: 16px; font-weight: 700; }
+.decision-guide-subtitle { margin-top: 4px; color: #8b8d98; font-size: 10px; }
+.decision-guide-body { min-height: 0; flex: 1; padding: 16px 18px 22px; box-sizing: border-box; }
+.decision-level-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.decision-level-card, .decision-doc-section, .current-decision-section { border: 1px solid #e4e5ed; border-radius: 8px; background: #fbfbfd; box-shadow: 0 5px 14px rgba(55, 54, 89, .05); }
+.decision-level-card { min-height: 112px; padding: 12px; color: #676975; font-size: 10px; line-height: 1.65; }
+.decision-level-card.high { border-top: 3px solid #20b8a7; }
+.decision-level-card.medium { border-top: 3px solid #6b5ce7; }
+.decision-level-card.low { border-top: 3px solid #aeb1ba; }
+.decision-level-title { display: block; margin-bottom: 7px; color: #30313a; font-size: 13px; font-weight: 700; }
+.decision-doc-section { margin-top: 10px; padding: 12px 14px; color: #646672; font-size: 10px; line-height: 1.7; }
+.decision-section-title, .decision-subsection-title { display: block; color: #30313a; font-weight: 700; }
+.decision-section-title { margin-bottom: 6px; font-size: 13px; }
+.decision-subsection-title { margin: 12px 0 7px; font-size: 11px; }
+.current-decision-section { margin-top: 14px; padding: 14px; background: #fff; }
+.current-decision-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.current-decision-head .decision-section-title { margin: 0; }
+.decision-source-grid { margin-top: 11px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.decision-source-grid > view { padding: 9px 10px; display: flex; flex-direction: column; gap: 4px; border-radius: 6px; background: #f5f6fa; }
+.decision-source-grid text:first-child { color: #92949f; font-size: 8px; }
+.decision-source-grid text:last-child { color: #3d3f49; font-size: 10px; font-weight: 650; }
+.current-basis-notice { display: block; margin-top: 10px; padding: 9px 10px; border-left: 3px solid #6b5ce7; background: #f4f2ff; color: #626371; font-size: 10px; line-height: 1.6; }
+.diagnostic-list { margin-top: 6px; }
+.diagnostic-item { margin-top: 6px; padding: 9px 10px; display: flex; flex-direction: column; gap: 4px; border: 1px solid #e6e7ee; border-radius: 6px; background: #fafafd; color: #777985; font-size: 9px; line-height: 1.55; }
+.diagnostic-item.matched { border-color: #ccebe6; background: #f0faf8; }
+.diagnostic-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; color: #3d3f48; font-weight: 650; }
+.diagnostic-item.matched .diagnostic-head text:last-child { color: #168b7e; }
+.diagnostic-warning { color: #b45309; }
+.clause-item .diagnostic-head text:last-child { color: #5d4ed1; }
+.decision-empty { margin-top: 14px; padding: 22px; border: 1px dashed #dcdde6; border-radius: 8px; color: #92949e; text-align: center; font-size: 10px; }
+
+@media (max-width: 700px) {
+  .decision-guide-mask { align-items: stretch; padding: 0; }
+  .decision-guide-panel { width: 100vw; height: 100vh; border-radius: 0; }
+  .decision-level-grid, .decision-source-grid { grid-template-columns: 1fr; }
+  .decision-guide-entry { display: none; }
+}
+
 </style>
-
-
-
-
-

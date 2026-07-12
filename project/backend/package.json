@@ -9,7 +9,8 @@
     "test": "node --test",
     "validate:legal-clauses": "node scripts/validate-legal-clauses.js",
     "import:legal-clauses": "node scripts/import-legal-clauses.js",
-    "reset:demo-db": "node scripts/reset-demo-db.js"
+    "reset:demo-db": "node scripts/reset-demo-db.js",
+    "import:fire-ppe-rules": "node scripts/import-fire-ppe-rules-2026-07-13.js"
   },
   "dependencies": {
     "axios": "^1.6.2",

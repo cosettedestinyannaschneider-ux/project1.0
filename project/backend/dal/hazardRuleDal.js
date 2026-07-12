@@ -5,10 +5,21 @@ const ALLOWED_RULE_UPDATE_COLUMNS = new Set([
   'name',
   'category_id',
   'hazard_level',
+  'hazard_object',
+  'abnormal_state',
+  'scene_scope',
   'visible_fact_keywords',
+  'required_keywords',
+  'optional_keywords',
+  'excluded_keywords',
   'trigger_condition',
   'required_evidence',
   'image_evidence_supported',
+  'evidence_mode',
+  'required_context',
+  'measurement_required',
+  'record_required',
+  'clause_type',
   'insufficient_evidence_level',
   'rectification_template',
   'is_active',
@@ -26,6 +37,11 @@ const mapRuleRow = (row = {}) => ({
   id: Number(row.id),
   category_id: row.category_id ? Number(row.category_id) : null,
   image_evidence_supported: Number(row.image_evidence_supported || 0) === 1,
+  evidence_mode: row.evidence_mode || (Number(row.image_evidence_supported || 0) === 1 ? 'image_only' : 'manual_review'),
+  required_context: row.required_context || '',
+  measurement_required: Number(row.measurement_required || 0) === 1,
+  record_required: Number(row.record_required || 0) === 1,
+  clause_type: row.clause_type || '现场直接义务',
   is_active: Number(row.is_active || 0) === 1,
   clause_ref_count: Number(row.clause_ref_count || 0),
 })
@@ -41,12 +57,19 @@ const findRefsByRuleIds = async (ruleIds = []) => {
        r.rule_id,
        r.clause_id,
        r.sort,
+       r.basis_type,
+       r.note,
        c.knowledge_id,
        c.source_title,
        c.source_code,
        c.clause_no,
        c.content,
        c.keywords,
+       c.clause_type,
+       c.source_page_no,
+       c.ocr_confidence,
+       c.quality_flags,
+       c.manual_review_required,
        c.verification_status,
        c.current_status
      FROM hazard_rule_clause_refs r
@@ -63,12 +86,19 @@ const findRefsByRuleIds = async (ruleIds = []) => {
     map.get(ruleId).push({
       clause_id: Number(row.clause_id),
       sort: Number(row.sort || 0),
+      basis_type: row.basis_type || 'primary',
+      note: row.note || '',
       knowledge_id: row.knowledge_id ? Number(row.knowledge_id) : null,
       source_title: row.source_title,
       source_code: row.source_code,
       clause_no: row.clause_no,
       content: row.content,
       keywords: row.keywords,
+      clause_type: row.clause_type || '现场直接义务',
+      source_page_no: row.source_page_no ? Number(row.source_page_no) : null,
+      ocr_confidence: row.ocr_confidence === null || row.ocr_confidence === undefined ? null : Number(row.ocr_confidence),
+      quality_flags: row.quality_flags || '',
+      manual_review_required: Number(row.manual_review_required || 0) === 1,
       verification_status: row.verification_status,
       current_status: row.current_status,
     })
@@ -99,12 +129,18 @@ const hazardRuleDal = {
       const likeValue = `%${searchText}%`
       where.push(`(
         r.name LIKE ?
+        OR r.hazard_object LIKE ?
+        OR r.abnormal_state LIKE ?
+        OR r.scene_scope LIKE ?
         OR r.visible_fact_keywords LIKE ?
+        OR r.required_keywords LIKE ?
+        OR r.optional_keywords LIKE ?
+        OR r.excluded_keywords LIKE ?
         OR r.trigger_condition LIKE ?
         OR r.required_evidence LIKE ?
         OR r.rectification_template LIKE ?
       )`)
-      params.push(likeValue, likeValue, likeValue, likeValue, likeValue)
+      params.push(likeValue, likeValue, likeValue, likeValue, likeValue, likeValue, likeValue, likeValue, likeValue, likeValue, likeValue)
     }
 
     const safeLimit = Math.max(1, Math.min(Number(limit) || 500, 1000))
@@ -170,20 +206,34 @@ const hazardRuleDal = {
       const [res] = await connection.execute(
         `INSERT INTO hazard_rules
           (
-            seed_key, name, category_id, hazard_level, visible_fact_keywords,
+            seed_key, name, category_id, hazard_level, hazard_object,
+            abnormal_state, scene_scope, visible_fact_keywords,
+            required_keywords, optional_keywords, excluded_keywords,
             trigger_condition, required_evidence, image_evidence_supported,
+            evidence_mode, required_context, measurement_required, record_required, clause_type,
             insufficient_evidence_level, rectification_template, is_active, status
           )
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
           rule.seed_key || null,
           rule.name,
           rule.category_id || null,
           rule.hazard_level,
+          rule.hazard_object || null,
+          rule.abnormal_state || null,
+          rule.scene_scope || null,
           rule.visible_fact_keywords || null,
+          rule.required_keywords || null,
+          rule.optional_keywords || null,
+          rule.excluded_keywords || null,
           rule.trigger_condition || '',
           rule.required_evidence || '',
           rule.image_evidence_supported ? 1 : 0,
+          rule.evidence_mode || (rule.image_evidence_supported ? 'image_only' : 'manual_review'),
+          rule.required_context || null,
+          rule.measurement_required ? 1 : 0,
+          rule.record_required ? 1 : 0,
+          rule.clause_type || '现场直接义务',
           rule.insufficient_evidence_level || '需人工复核',
           rule.rectification_template || '',
           rule.is_active ? 1 : 0,
@@ -261,7 +311,7 @@ const hazardRuleDal = {
        WHERE id IN (${placeholders})
          AND status = 'active'
          AND verification_status = 'verified'
-         AND current_status = '现行有效'`,
+         AND current_status IN ('现行有效', '现行')`,
       clauseIds
     )
     return rows
@@ -272,7 +322,7 @@ const hazardRuleDal = {
     const where = [
       'kc.status = \'active\'',
       'kc.verification_status = \'verified\'',
-      'kc.current_status = \'现行有效\'',
+      "kc.current_status IN ('现行有效', '现行')",
     ]
     const params = []
     if (category_id) {
@@ -340,6 +390,49 @@ const hazardRuleDal = {
       .map((rule) => ({ ...rule, clause_refs: refMap.get(rule.id) || [] }))
       .filter((rule) => rule.clause_refs.length > 0)
   },
+  /** 按显式文件与条款选择器读取已校验现行条文，供种子规则建立可复核绑定。 */
+  async findVerifiedClausesBySelectors(selectors = []) {
+    const cleaned = (Array.isArray(selectors) ? selectors : []).filter((selector) => selector && typeof selector === 'object')
+    if (!cleaned.length) return []
+
+    const params = []
+    const selectorWhere = cleaned.map((selector) => {
+      const conditions = []
+      ;['source_title', 'source_code', 'clause_no'].forEach((field) => {
+        const value = String(selector[field] || '').trim()
+        if (!value) return
+        conditions.push('kc.' + field + ' = ?')
+        params.push(value)
+      })
+      ;(selector.content_all || []).forEach((term) => {
+        conditions.push('kc.content LIKE ?')
+        params.push('%' + String(term).trim() + '%')
+      })
+      const anyTerms = (selector.content_any || []).map((term) => String(term || '').trim()).filter(Boolean)
+      if (anyTerms.length) {
+        conditions.push('(' + anyTerms.map(() => 'kc.content LIKE ?').join(' OR ') + ')')
+        params.push(...anyTerms.map((term) => '%' + term + '%'))
+      }
+      ;(selector.content_excludes || []).forEach((term) => {
+        conditions.push('kc.content NOT LIKE ?')
+        params.push('%' + String(term).trim() + '%')
+      })
+      return conditions.length ? '(' + conditions.join(' AND ') + ')' : '(1 = 0)'
+    })
+
+    const sql = [
+      'SELECT DISTINCT kc.*',
+      'FROM knowledge_clauses kc',
+      "WHERE kc.status = 'active'",
+      "AND kc.verification_status = 'verified'",
+      "AND kc.current_status IN ('现行有效', '现行')",
+      'AND (' + selectorWhere.join(' OR ') + ')',
+      'ORDER BY kc.sort ASC, kc.id ASC',
+    ].join(' ')
+    const [rows] = await db.execute(sql, params)
+    return rows
+  },
+
   /** 种子规则按关键词匹配本地已校验条款 */
   async searchVerifiedClausesForSeed({ category_id = null, keywords = [], limit = 5 } = {}) {
     const cleanedKeywords = Array.from(new Set(
@@ -350,7 +443,7 @@ const hazardRuleDal = {
     const where = [
       'kc.status = \'active\'',
       'kc.verification_status = \'verified\'',
-      'kc.current_status = \'现行有效\'',
+      "kc.current_status IN ('现行有效', '现行')",
     ]
     const params = []
     if (category_id) {
@@ -388,13 +481,23 @@ const hazardRuleDal = {
   /** 事务内替换规则条款关联 */
   async _replaceRefsWithConnection(connection, ruleId, clauseIds = []) {
     await connection.execute('DELETE FROM hazard_rule_clause_refs WHERE rule_id = ?', [ruleId])
-    const ids = Array.from(new Set(
-      clauseIds.map((item) => Number(item || 0)).filter((item) => item > 0)
-    ))
-    for (let index = 0; index < ids.length; index += 1) {
+    const seen = new Set()
+    const refs = clauseIds
+      .map((item) => {
+        if (typeof item === 'object' && item !== null) {
+          return {
+            clause_id: Number(item.clause_id || item.id || 0),
+            basis_type: String(item.basis_type || 'primary').trim() || 'primary',
+            note: String(item.note || '').trim().slice(0, 500),
+          }
+        }
+        return { clause_id: Number(item || 0), basis_type: 'primary', note: '' }
+      })
+      .filter((item) => item.clause_id > 0 && !seen.has(item.clause_id) && seen.add(item.clause_id))
+    for (let index = 0; index < refs.length; index += 1) {
       await connection.execute(
-        'INSERT INTO hazard_rule_clause_refs (rule_id, clause_id, sort) VALUES (?, ?, ?)',
-        [ruleId, ids[index], index + 1]
+        'INSERT INTO hazard_rule_clause_refs (rule_id, clause_id, sort, basis_type, note) VALUES (?, ?, ?, ?, ?)',
+        [ruleId, refs[index].clause_id, index + 1, refs[index].basis_type, refs[index].note]
       )
     }
   },

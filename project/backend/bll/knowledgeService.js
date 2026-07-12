@@ -7,12 +7,13 @@ const knowledgeClauseDal = require('../dal/knowledgeClauseDal')
 const knowledgeClauseDraftDal = require('../dal/knowledgeClauseDraftDal')
 const knowledgeCoverageDal = require('../dal/knowledgeCoverageDal')
 const { extractClauses } = require('./knowledgeClauseExtractService')
+const { ocrStandardService } = require('./ocrStandardService')
 const C = require('../common/Constants')
 const { resolveUploadAbsolutePath } = require('../common/fileAccess')
 const { isLegalKnowledgeCategoryName } = require('../common/legalKnowledgeTaxonomy')
 
 const DOCUMENT_TYPES = new Set(['法律', '行政法规', '部门规章', '规范性文件', '国家标准', '行业标准', '地方标准', '团体标准', '其他'])
-const CURRENT_STATUSES = new Set(['现行有效', '已废止', '已修订', '征求意见', '未知'])
+const CURRENT_STATUSES = new Set(['现行', '现行有效', '已废止', '已修订', '征求意见', '未知'])
 const VERIFICATION_STATUSES = new Set(['pending', 'verified', 'rejected'])
 const DRAFT_REVIEW_STATUSES = new Set(['pending', 'approved', 'rejected'])
 
@@ -598,6 +599,54 @@ const knowledgeService = {
     }
   },
 
+  /** 对已上传的扫描 PDF 执行 OCR，并覆盖其未审核条款草稿。 */
+  async refreshWithOcr(knowledgeId) {
+    const targetId = normalizeKnowledgeId(knowledgeId)
+    const record = await this.getById(targetId)
+    if (String(record.file_type || '').toLowerCase() !== 'pdf') throw knowledgeError('OCR 仅支持 PDF 标准文件')
+    const absolutePath = resolveUploadAbsolutePath(C.UPLOAD_DIR, record.file_path)
+    if (!absolutePath || !fs.existsSync(absolutePath)) throw knowledgeError('知识库 PDF 文件不存在')
+    const outputDir = path.join(C.UPLOAD_DIR, C.KNOWLEDGE_UPLOAD_SUBDIR, 'ocr', String(targetId))
+    const result = await ocrStandardService.extractDrafts({ pdfPath: absolutePath, outputDir })
+    const drafts = result.drafts.map((draft) => ({
+      ...draft,
+      category_id: record.category_id || null,
+      source_title: record.title || '',
+      source_code: record.source_code || null,
+      source_url: record.source_url || null,
+      issuing_authority: record.issuing_authority || null,
+      document_type: record.document_type || '国家标准',
+      publish_date: record.publish_date || null,
+      effective_date: record.effective_date || null,
+      current_status: record.current_status || '现行有效',
+    }))
+    await knowledgeClauseDraftDal.replaceByKnowledgeId(targetId, drafts)
+    await knowledgeDal.updateById(targetId, {
+      parse_status: drafts.length ? 'parsed' : 'failed',
+      parse_message: drafts.length ? `OCR 已生成 ${drafts.length} 条待审核草稿` : 'OCR 未识别到可用条款',
+    })
+    return {
+      knowledge_id: targetId,
+      page_count: result.page_count,
+      draft_count: drafts.length,
+      low_confidence_page_count: result.low_confidence_page_count,
+      parse_status: drafts.length ? 'parsed' : 'failed',
+    }
+  },
+
+  /** 生成某条 OCR 草稿对应的原始页预览。 */
+  async renderDraftSourcePage(draftId) {
+    const id = Number(draftId || 0)
+    if (!id) throw knowledgeError('缺少草稿 ID')
+    const draft = await knowledgeClauseDraftDal.findById(id)
+    if (!draft) throw knowledgeError('抽取草稿不存在')
+    if (!draft.source_page_no) throw knowledgeError('该草稿没有原页页码')
+    const record = await this.getById(draft.knowledge_id)
+    const absolutePath = resolveUploadAbsolutePath(C.UPLOAD_DIR, record.file_path)
+    if (!absolutePath || !fs.existsSync(absolutePath)) throw knowledgeError('知识库 PDF 文件不存在')
+    const previewPath = path.join(C.UPLOAD_DIR, C.KNOWLEDGE_UPLOAD_SUBDIR, 'ocr-previews', `${record.id}-${draft.source_page_no}.png`)
+    return await ocrStandardService.renderPage({ pdfPath: absolutePath, pageNo: Number(draft.source_page_no), outputPath: previewPath })
+  },
   /** 查询抽取草稿列表 */
   async listDrafts(payload = {}) {
     const knowledgeId = payload.knowledge_id || payload.knowledgeId || null
@@ -627,6 +676,9 @@ const knowledgeService = {
       clause_no: clauseNo || null,
       content,
       keywords: normalizeOptionalText(payload.keywords ?? existing.keywords, 500),
+      clause_type: String(payload.clause_type ?? existing.clause_type ?? '现场直接义务').trim(),
+      source_page_no: Number(payload.source_page_no ?? existing.source_page_no ?? 0) || null,
+      manual_review_required: payload.manual_review_required === undefined ? !!existing.manual_review_required : !!payload.manual_review_required,
       review_note: normalizeOptionalText(payload.review_note ?? payload.reviewNote ?? existing.review_note, 500),
     })
     return await knowledgeClauseDraftDal.findById(draftId)
@@ -640,6 +692,10 @@ const knowledgeService = {
     if (!draft) throw knowledgeError('抽取草稿不存在')
     if (draft.review_status !== 'pending') throw knowledgeError('该草稿已审核')
     if (!String(draft.content || '').trim()) throw knowledgeError('草稿条文内容不能为空')
+    const originalPageConfirmed = payload.confirm_original_page === true || payload.confirm_original_page === 1 || payload.confirm_original_page === 'true'
+    if (draft.extraction_method === 'ocr' && draft.manual_review_required && !originalPageConfirmed) {
+      throw knowledgeError('OCR 草稿必须查看原页并确认文本一致后才能通过')
+    }
 
     const duplicate = await knowledgeClauseDal.findDuplicate({
       source_title: draft.source_title,
@@ -663,6 +719,11 @@ const knowledgeService = {
         clause_no: draft.clause_no,
         content: draft.content,
         keywords: draft.keywords,
+        clause_type: draft.clause_type || '现场直接义务',
+        source_page_no: draft.source_page_no || null,
+        ocr_confidence: draft.ocr_confidence === null || draft.ocr_confidence === undefined ? null : Number(draft.ocr_confidence),
+        quality_flags: draft.quality_flags || null,
+        manual_review_required: !!draft.manual_review_required,
         sort: draft.sort,
         status: 'active',
       })

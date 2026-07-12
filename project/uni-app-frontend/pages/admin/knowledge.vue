@@ -8,6 +8,7 @@
       <view class="page-action-row">
         <view class="secondary-btn" @click="openCategoryModal">分类管理</view>
         <view class="secondary-btn" @click="openDraftModal()">抽取草稿</view>
+        <view class="secondary-btn" @click="openOcrUpload">扫描 PDF OCR</view>
         <view class="secondary-btn" @click="pickClauseCsv">导入条文CSV</view>
         <view class="primary-btn" @click="openAdd">上传文档</view>
       </view>
@@ -172,8 +173,8 @@
       <view class="modal-panel wide-modal" @click.stop="">
         <view class="modal-header">
           <view>
-            <text class="modal-title">{{ isEdit ? '编辑知识文档' : '上传知识文档' }}</text>
-            <text class="modal-description">支持 PDF、DOC 和 DOCX，单个文件不超过 20MB。</text>
+            <text class="modal-title">{{ isEdit ? '编辑知识文档' : (uploadMode === 'ocr' ? '上传扫描标准 PDF' : '上传知识文档') }}</text>
+            <text class="modal-description">{{ uploadMode === 'ocr' ? 'OCR 结果只进入草稿池，必须查看原页并人工审核。' : '支持 PDF、DOC 和 DOCX，单个文件不超过 20MB。' }}</text>
           </view>
           <text class="modal-close" @click="closeKnowledgeModal">×</text>
         </view>
@@ -263,7 +264,7 @@
         </scroll-view>
         <view class="modal-footer">
           <view class="secondary-btn" @click="closeKnowledgeModal">取消</view>
-          <view class="save-btn" @click="saveKnowledge">{{ isEdit ? '保存修改' : '上传文档' }}</view>
+          <view class="save-btn" @click="saveKnowledge">{{ isEdit ? '保存修改' : (uploadMode === 'ocr' ? '上传并 OCR' : '上传文档') }}</view>
         </view>
       </view>
     </view>
@@ -302,12 +303,22 @@
                 maxlength="4000"
                 :disabled="draft.review_status !== 'pending'"
               />
+              <view class="draft-quality-row">
+                <text v-if="draft.source_page_no">原始页码：第 {{ draft.source_page_no }} 页</text>
+                <text v-if="draft.ocr_confidence !== null">OCR 质量：{{ formatOcrConfidence(draft.ocr_confidence) }}</text>
+                <text v-if="draft.quality_flags" class="quality-warning">风险：{{ draft.quality_flags }}</text>
+              </view>
               <view class="draft-meta-row">
                 <input v-model="draft.clause_no" class="draft-input" maxlength="100" placeholder="条款号" :disabled="draft.review_status !== 'pending'" />
                 <input v-model="draft.keywords" class="draft-input" maxlength="500" placeholder="关键词" :disabled="draft.review_status !== 'pending'" />
               </view>
+              <view class="draft-meta-row">
+                <picker :range="clauseTypeOptions" :disabled="draft.review_status !== 'pending'" @change="changeDraftClauseType(draft, $event)"><view class="form-picker">{{ draft.clause_type || '现场直接义务' }} ▾</view></picker>
+                <view v-if="draft.extraction_method === 'ocr'" class="review-confirm"><text>已对照原页</text><switch :checked="draft.original_page_confirmed" :disabled="draft.review_status !== 'pending'" @change="draft.original_page_confirmed = $event.detail.value" /></view>
+              </view>
               <input v-model="draft.review_note" class="draft-note" maxlength="500" placeholder="审核备注" :disabled="draft.review_status !== 'pending'" />
               <view class="draft-actions" v-if="draft.review_status === 'pending'">
+                <view v-if="draft.source_page_no" class="secondary-btn" @click="previewSourcePage(draft)">查看原页</view>
                 <view class="secondary-btn" @click="saveDraft(draft)">保存草稿</view>
                 <view class="save-btn" @click="approveDraft(draft)">通过入库</view>
                 <view class="danger-btn" @click="rejectDraft(draft)">驳回</view>
@@ -321,6 +332,13 @@
         </scroll-view>
       </view>
     </view>
+    <view v-if="showSourcePageModal" class="modal-mask" @click="closeSourcePagePreview">
+      <view class="modal-panel source-page-modal" @click.stop="">
+        <view class="modal-header"><view><text class="modal-title">OCR 原页对照</text><text class="modal-description">请逐字核对条款号、数字、单位、距离、周期和表格内容。</text></view><text class="modal-close" @click="closeSourcePagePreview">×</text></view>
+        <scroll-view scroll-y class="source-page-body"><image v-if="sourcePageUrl" :src="sourcePageUrl" mode="widthFix" class="source-page-image" /><view v-else class="empty-card small-empty"><text class="empty-description">原页加载中...</text></view></scroll-view>
+      </view>
+    </view>
+
     <view v-if="showCategoryModal" class="modal-mask" @click="closeCategoryModal">
       <view class="modal-panel" @click.stop="">
         <view class="modal-header">
@@ -380,10 +398,14 @@ const draftFilter = ref({ knowledge_id: 'all', review_status: 'pending' })
 const showKnowledgeModal = ref(false)
 const showCategoryModal = ref(false)
 const showDraftModal = ref(false)
+const showSourcePageModal = ref(false)
+const sourcePageUrl = ref('')
+const uploadMode = ref('normal')
 const isEdit = ref(false)
 
+const clauseTypeOptions = ['现场直接义务', '管理要求', '产品技术要求', '定义说明', '处罚补充']
 const documentTypeOptions = ['法律', '行政法规', '部门规章', '规范性文件', '国家标准', '行业标准', '地方标准', '团体标准', '其他']
-const currentStatusOptions = ['现行有效', '已废止', '已修订', '征求意见', '未知']
+const currentStatusOptions = ['现行有效', '现行', '已废止', '已修订', '征求意见', '未知']
 const verificationOptions = [
   { key: 'pending', name: '待校验' },
   { key: 'verified', name: '已校验' },
@@ -539,8 +561,8 @@ const normalizeDateText = (value) => {
 
 const applySelectedFile = (file, customName = '') => {
   const fileName = String(customName || file?.name || file?.originalFile?.name || '').trim()
-  if (!fileName || !isDocFileName(fileName)) {
-    showMessage('仅支持选择 PDF、DOC 或 DOCX 文件')
+  if (!fileName || !isDocFileName(fileName) || (uploadMode.value === 'ocr' && !/\.pdf$/i.test(fileName))) {
+    showMessage(uploadMode.value === 'ocr' ? 'OCR 仅支持 PDF 文件' : '仅支持选择 PDF、DOC 或 DOCX 文件')
     return
   }
   form.value.selectedFile = file
@@ -666,8 +688,18 @@ const toggleSelected = (id) => {
 }
 
 const openAdd = () => {
+  uploadMode.value = 'normal'
   isEdit.value = false
   form.value = createKnowledgeForm()
+  showKnowledgeModal.value = true
+}
+
+const openOcrUpload = () => {
+  uploadMode.value = 'ocr'
+  isEdit.value = false
+  form.value = createKnowledgeForm()
+  form.value.document_type = '国家标准'
+  form.value.verification_status = 'pending'
   showKnowledgeModal.value = true
 }
 
@@ -702,6 +734,7 @@ const closeKnowledgeModal = () => {
   if (submitting.value) return
   showKnowledgeModal.value = false
   form.value = createKnowledgeForm()
+  uploadMode.value = 'normal'
 }
 
 const closeCategoryModal = () => {
@@ -753,7 +786,7 @@ const pickFile = () => {
   // #ifdef H5
   const input = document.createElement('input')
   input.type = 'file'
-  input.accept = '.pdf,.doc,.docx'
+  input.accept = uploadMode.value === 'ocr' ? '.pdf' : '.pdf,.doc,.docx'
   input.onchange = (event) => {
     const file = event?.target?.files?.[0]
     if (file) applySelectedFile(file, file.name)
@@ -765,7 +798,7 @@ const pickFile = () => {
   wx.chooseMessageFile({
     count: 1,
     type: 'file',
-    extension: ['pdf', 'doc', 'docx'],
+    extension: uploadMode.value === 'ocr' ? ['pdf'] : ['pdf', 'doc', 'docx'],
     success: (result) => {
       const file = result?.tempFiles?.[0]
       if (file) applySelectedFile(file, file.name)
@@ -787,6 +820,13 @@ const normalizeDraft = (item = {}) => ({
   keywords: String(item.keywords || '').trim(),
   review_status: String(item.review_status || 'pending'),
   review_note: String(item.review_note || '').trim(),
+  clause_type: String(item.clause_type || '现场直接义务'),
+  source_page_no: Number(item.source_page_no || 0) || null,
+  ocr_confidence: item.ocr_confidence === null || item.ocr_confidence === undefined ? null : Number(item.ocr_confidence),
+  quality_flags: String(item.quality_flags || ''),
+  manual_review_required: !!item.manual_review_required,
+  extraction_method: String(item.extraction_method || ''),
+  original_page_confirmed: false,
 })
 
 const draftStatusText = (status) => {
@@ -835,17 +875,43 @@ const fetchDrafts = async () => {
   }
 }
 
+
+const formatOcrConfidence = (value) => value === null || value === undefined ? '未提供' : `${Math.round(Number(value) * 100)}%`
+const changeDraftClauseType = (draft, event) => { draft.clause_type = clauseTypeOptions[event.detail.value] || '现场直接义务' }
+const arrayBufferToBase64 = (buffer) => {
+  // #ifdef H5
+  let binary = ''; const bytes = new Uint8Array(buffer); bytes.forEach((byte) => { binary += String.fromCharCode(byte) }); return window.btoa(binary)
+  // #endif
+  // #ifdef MP-WEIXIN
+  return wx.arrayBufferToBase64(buffer)
+  // #endif
+  return ''
+}
+const previewSourcePage = async (draft) => {
+  showSourcePageModal.value = true; sourcePageUrl.value = ''
+  try {
+    const response = await new Promise((resolve, reject) => uni.request({ url: apiUrl(`/api/admin/knowledge/drafts/${draft.id}/source-page`), method: 'GET', responseType: 'arraybuffer', header: { Authorization: `Bearer ${getAccessToken()}` }, success: resolve, fail: reject }))
+    if (Number(response.statusCode || 0) !== 200) throw new Error('原页预览加载失败')
+    sourcePageUrl.value = `data:image/png;base64,${arrayBufferToBase64(response.data)}`
+  } catch (error) { closeSourcePagePreview(); showMessage(error?.message || '原页预览加载失败') }
+}
+const closeSourcePagePreview = () => { showSourcePageModal.value = false; sourcePageUrl.value = '' }
 const saveDraft = async (draft) => {
   try {
+    const originalPageConfirmed = !!draft.original_page_confirmed
     const result = await postAdmin('/api/admin/knowledge/drafts/update', {
       id: draft.id,
       category_id: draft.category_id,
       clause_no: draft.clause_no,
       content: draft.content,
       keywords: draft.keywords,
+      clause_type: draft.clause_type,
+      source_page_no: draft.source_page_no,
+      manual_review_required: draft.manual_review_required,
       review_note: draft.review_note,
     })
     Object.assign(draft, normalizeDraft(result.data || result))
+    draft.original_page_confirmed = originalPageConfirmed
     showMessage('草稿已保存', 'success')
   } catch (error) {
     showMessage(error?.message || '草稿保存失败')
@@ -858,6 +924,7 @@ const approveDraft = async (draft) => {
     const result = await postAdmin('/api/admin/knowledge/drafts/approve', {
       id: draft.id,
       review_note: draft.review_note,
+      confirm_original_page: !!draft.original_page_confirmed,
     })
     Object.assign(draft, normalizeDraft(result.data || result))
     showMessage('已写入正式条文', 'success')
@@ -873,6 +940,7 @@ const rejectDraft = async (draft) => {
     const result = await postAdmin('/api/admin/knowledge/drafts/reject', {
       id: draft.id,
       review_note: draft.review_note,
+      confirm_original_page: !!draft.original_page_confirmed,
     })
     Object.assign(draft, normalizeDraft(result.data || result))
     showMessage('草稿已驳回', 'success')
@@ -1056,8 +1124,11 @@ const saveKnowledge = async () => {
       }
       showMessage('知识文档已更新', 'success')
     } else {
-      await submitKnowledgeUpload('/api/admin/knowledge/add')
-      showMessage('知识文档已上传', 'success')
+      const result = await submitKnowledgeUpload(uploadMode.value === 'ocr' ? '/api/admin/knowledge/ocr/upload' : '/api/admin/knowledge/add')
+      if (uploadMode.value === 'ocr') {
+        const summary = result?.data || {}
+        uni.showModal({ title: 'OCR 草稿已生成', content: `共 ${summary.page_count || 0} 页，生成 ${summary.draft_count || 0} 条草稿，低质量页面 ${summary.low_confidence_page_count || 0} 页。请进入草稿池逐页审核。`, showCancel: false })
+      } else showMessage('知识文档已上传', 'success')
     }
 
     showKnowledgeModal.value = false
@@ -2219,5 +2290,11 @@ const deleteCategory = (category) => {
 .guide-panel-title { display: block; margin-bottom: 8px; font-size: 16px; font-weight: 700; color: #1d4ed8; }
 .guide-panel-text { display: block; color: #42526b; font-size: 13px; line-height: 1.7; }
 @media screen and (max-width: 900px) { .guide-board { grid-template-columns: 1fr; } }
+.draft-quality-row { margin-top: 10px; display: flex; flex-wrap: wrap; gap: 8px 14px; color: #718096; font-size: 12px; }
+.quality-warning { color: #d97706; }
+.review-confirm { display: flex; align-items: center; justify-content: space-between; gap: 12px; color: #526176; font-size: 12px; }
+.source-page-modal { width: min(1000px, 94vw); }
+.source-page-body { max-height: calc(90vh - 82px); padding: 18px; background: #eef1f5; box-sizing: border-box; }
+.source-page-image { display: block; width: 100%; background: #fff; }
 </style>
 

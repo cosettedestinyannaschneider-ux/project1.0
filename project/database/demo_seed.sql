@@ -106,8 +106,7 @@ INSERT INTO user_permissions (user_id, permission_key)
 SELECT u.id, perm.permission_key
 FROM users u
 JOIN (
-  SELECT 'enterprise:manage' AS permission_key
-  UNION ALL SELECT 'image:manage'
+  SELECT 'image:manage' AS permission_key
   UNION ALL SELECT 'analysis:run'
   UNION ALL SELECT 'report:download'
   UNION ALL SELECT 'knowledge:view'

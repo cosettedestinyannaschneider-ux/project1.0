@@ -4,10 +4,21 @@ const ALLOWED_DRAFT_UPDATE_COLUMNS = new Set([
   'name',
   'category_id',
   'hazard_level',
+  'hazard_object',
+  'abnormal_state',
+  'scene_scope',
   'visible_fact_keywords',
+  'required_keywords',
+  'optional_keywords',
+  'excluded_keywords',
   'trigger_condition',
   'required_evidence',
   'image_evidence_supported',
+  'evidence_mode',
+  'required_context',
+  'measurement_required',
+  'record_required',
+  'clause_type',
   'insufficient_evidence_level',
   'rectification_template',
   'clause_ids_json',
@@ -44,6 +55,11 @@ const mapDraftRow = (row = {}) => ({
   id: Number(row.id),
   category_id: row.category_id ? Number(row.category_id) : null,
   image_evidence_supported: Number(row.image_evidence_supported || 0) === 1,
+  evidence_mode: row.evidence_mode || (Number(row.image_evidence_supported || 0) === 1 ? 'image_only' : 'manual_review'),
+  required_context: row.required_context || '',
+  measurement_required: Number(row.measurement_required || 0) === 1,
+  record_required: Number(row.record_required || 0) === 1,
+  clause_type: row.clause_type || '现场直接义务',
   generated_by: row.generated_by ? Number(row.generated_by) : null,
   reviewed_by: row.reviewed_by ? Number(row.reviewed_by) : null,
   approved_rule_id: row.approved_rule_id ? Number(row.approved_rule_id) : null,
@@ -70,12 +86,18 @@ const hazardRuleDraftDal = {
       const likeValue = `%${text}%`
       where.push(`(
         d.name LIKE ?
+        OR d.hazard_object LIKE ?
+        OR d.abnormal_state LIKE ?
+        OR d.scene_scope LIKE ?
         OR d.visible_fact_keywords LIKE ?
+        OR d.required_keywords LIKE ?
+        OR d.optional_keywords LIKE ?
+        OR d.excluded_keywords LIKE ?
         OR d.trigger_condition LIKE ?
         OR d.required_evidence LIKE ?
         OR d.rectification_template LIKE ?
       )`)
-      params.push(likeValue, likeValue, likeValue, likeValue, likeValue)
+      params.push(likeValue, likeValue, likeValue, likeValue, likeValue, likeValue, likeValue, likeValue, likeValue, likeValue, likeValue)
     }
 
     const safeLimit = Math.max(1, Math.min(Number(limit) || 500, 1000))
@@ -115,20 +137,32 @@ const hazardRuleDraftDal = {
       const [res] = await db.execute(
         `INSERT INTO hazard_rule_drafts
           (
-            name, category_id, hazard_level, visible_fact_keywords, trigger_condition,
-            required_evidence, image_evidence_supported, insufficient_evidence_level,
+            name, category_id, hazard_level, hazard_object, abnormal_state, scene_scope,
+            visible_fact_keywords, required_keywords, optional_keywords, excluded_keywords, trigger_condition,
+            required_evidence, image_evidence_supported, evidence_mode, required_context, measurement_required, record_required, clause_type, insufficient_evidence_level,
             rectification_template, clause_ids_json, generation_prompt, ai_raw_response,
             generated_by, review_status, status
           )
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', 'active')`,
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', 'active')`,
         [
           draft.name,
           draft.category_id || null,
           draft.hazard_level,
+          draft.hazard_object || null,
+          draft.abnormal_state || null,
+          draft.scene_scope || null,
           draft.visible_fact_keywords || null,
+          draft.required_keywords || null,
+          draft.optional_keywords || null,
+          draft.excluded_keywords || null,
           draft.trigger_condition || '',
           draft.required_evidence || '',
           draft.image_evidence_supported ? 1 : 0,
+          draft.evidence_mode || (draft.image_evidence_supported ? 'image_only' : 'manual_review'),
+          draft.required_context || null,
+          draft.measurement_required ? 1 : 0,
+          draft.record_required ? 1 : 0,
+          draft.clause_type || '现场直接义务',
           draft.insufficient_evidence_level || '需人工复核',
           draft.rectification_template || '',
           JSON.stringify(draft.clause_ids || []),

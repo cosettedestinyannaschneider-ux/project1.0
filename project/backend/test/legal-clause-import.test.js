@@ -94,3 +94,26 @@ test('法规条文 CSV 短条文只产生 warning', () => {
   assert.equal(summary.passed, true)
   assert.equal(summary.warning_count, 1)
 })
+
+test('国家标准现行状态与法律法规现行有效状态均可通过校验', () => {
+  const base = {
+    分类: '消防安全', 法规名称: '建筑消防设施的维护管理', '文号/标准号': 'GB 25201-2010',
+    条款号: '4.5', 条文内容: '建筑消防设施投入使用后，应处于正常工作状态。', 关键词: '消防设施',
+    官方来源URL: 'https://openstd.samr.gov.cn/example', 发布机关: '国家市场监督管理总局',
+    施行日期: '2011-03-01', 备注: '',
+  }
+  assert.equal(validateLegalClauseCsvText(stringifyCsv([{ ...base, 现行状态: '现行' }])).passed, true)
+  assert.equal(validateLegalClauseCsvText(stringifyCsv([{ ...base, 现行状态: '现行有效' }])).passed, true)
+})
+
+test('未知的现行状态会在导入前校验阶段被拒绝', () => {
+  const csv = stringifyCsv([{
+    分类: '消防安全', 法规名称: '测试标准', '文号/标准号': 'GB TEST-2026', 条款号: '1',
+    条文内容: '消防设施应保持正常工作状态。', 关键词: '消防设施',
+    官方来源URL: 'https://openstd.samr.gov.cn/example', 发布机关: '国家市场监督管理总局',
+    施行日期: '2026-01-01', 现行状态: '仍然有效', 备注: '',
+  }])
+  const summary = validateLegalClauseCsvText(csv)
+  assert.equal(summary.passed, false)
+  assert.ok(summary.issues.some((issue) => issue.field === '现行状态'))
+})
